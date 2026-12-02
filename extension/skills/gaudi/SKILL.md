@@ -31,11 +31,11 @@ Use the `gaudi_*` tools to read, verify, edit, plot, and save the drawing open i
 
 1. **Discover**: `gaudi_status` → `gaudi_info` to inspect units, layers, blocks, layouts, and extents.
 2. **Inspect**: Use `gaudi_query` / `gaudi_aggregate` to find exact entity handles and measurements. Use `gaudi_show` when pointing out elements to the architect in AutoCAD.
-3. **Look before editing**: Take a `gaudi_snapshot` of the target window (or full extents) so you can verify geometry visually.
-4. **Edit atomically**: Group related changes into a single `gaudi_edit` call with a short Spanish label (e.g. `"Mover tabique baño"`, `"Actualizar cotas salón"`). One batch equals one AutoCAD undo group.
+3. **Look before editing**: Take a `gaudi_snapshot` of the target window (or full extents) so you can verify geometry visually; the same image is shown in the Gaudi panel.
+4. **Edit atomically**: Group related changes into a single `gaudi_edit` call with a short Spanish label (e.g. `"Mover tabique baño"`, `"Actualizar cotas salón"`). One batch equals one AutoCAD undo group and captures before/after images of the touched region for the panel.
    - Do not modify entities on locked layers unless asked to unlock them.
    - Entities with `type: "other"` (splines, regions, 3D solids, etc.) only support `move`, `delete`, and `show`.
-5. **Look after editing**: Take another `gaudi_snapshot` of the modified area to check alignment, overlaps, text readability, and dimension attachment.
+5. **Look after editing**: Take another `gaudi_snapshot` of the modified area when you need to inspect wider context, alignment, overlaps, text readability, or dimension attachment.
 6. **Undo cleanly**: If something looks wrong, call `gaudi_undo` (`batch` or `turn`). Note that undo refuses if the architect edited AutoCAD manually in between.
 
 ## Plotting, Saving & Escape Hatch

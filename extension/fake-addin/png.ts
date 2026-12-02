@@ -79,13 +79,19 @@ function encodePng(width: number, height: number, rgb: Uint8Array): Uint8Array {
   return png;
 }
 
+export interface RenderedPng {
+  png: Uint8Array;
+  width: number;
+  height: number;
+}
+
 export function renderDrawingPng(
   entities: Entity[],
   layerColors: Map<string, number>,
   highlighted: Set<string>,
   windowBox: Box,
   width: number,
-): Uint8Array {
+): RenderedPng {
   const [minX, minY, maxX, maxY] = windowBox;
   const spanX = Math.max(1, maxX - minX);
   const spanY = Math.max(1, maxY - minY);
@@ -197,5 +203,5 @@ export function renderDrawingPng(
     }
   }
 
-  return encodePng(width, height, pixels);
+  return { png: encodePng(width, height, pixels), width, height };
 }

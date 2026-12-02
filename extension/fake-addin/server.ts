@@ -1,18 +1,21 @@
 import type { ServerWebSocket } from "bun";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   AggregateRequest,
+  Box,
   CommandRequest,
   EditRequest,
   PlotRequest,
   ProtocolErrorCode,
   ProtocolEvent,
+  ProtocolImage,
   QueryRequest,
   SaveRequest,
   ShowRequest,
   SnapshotRequest,
   UndoRequest,
 } from "../extensions/gaudi/protocol.ts";
-import { FakeDrawing, FakeOpError, type DrawingSeed } from "./drawing.ts";
+import { FakeDrawing, FakeOpError, type DrawingSeed, type StoreImageFn } from "./drawing.ts";
 
 export interface FakeAddinOptions {
   port?: number;
@@ -31,6 +34,9 @@ export interface FakeAddinServer {
   stop(): void;
 }
 
+const MAX_IMAGES = 100;
+const IMAGE_TTL_SECONDS = 3600;
+
 const ERROR_HTTP_STATUS: Record<ProtocolErrorCode, number> = {
   unauthorized: 401,
   invalid: 400,
@@ -48,11 +54,49 @@ function errorResponse(code: ProtocolErrorCode, message: string): Response {
   return Response.json({ ok: false, error: { code, message } }, { status: ERROR_HTTP_STATUS[code] });
 }
 
+function signImage(token: string, id: string, exp: number): string {
+  return createHmac("sha256", token).update(`${id}:${exp}`).digest("hex");
+}
+
+function verifyImageSignature(token: string, id: string, expParam: string | null, sigParam: string | null): boolean {
+  if (!expParam || !sigParam || !/^\d+$/.test(expParam) || !/^[0-9a-f]{64}$/i.test(sigParam)) {
+    return false;
+  }
+  const exp = Number(expParam);
+  if (!Number.isSafeInteger(exp) || exp < Math.floor(Date.now() / 1000)) {
+    return false;
+  }
+  const expected = Buffer.from(signImage(token, id, exp), "hex");
+  const actual = Buffer.from(sigParam, "hex");
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
 export function createFakeAddinServer(options: FakeAddinOptions = {}): FakeAddinServer {
   const token = options.token ?? crypto.randomUUID();
   const drawing = new FakeDrawing(options.seed);
   const savedDocument = drawing.document ? { ...drawing.document } : null;
   const sockets = new Set<ServerWebSocket<unknown>>();
+  const images = new Map<string, Uint8Array>();
+  let nextImageId = 1;
+  let baseUrl = "";
+
+  const storeImage: StoreImageFn = (png: Uint8Array, window: Box, width: number, height: number): ProtocolImage => {
+    const id = `img-${nextImageId++}`;
+    images.set(id, png);
+    if (images.size > MAX_IMAGES) {
+      const oldest = images.keys().next().value;
+      if (oldest !== undefined) images.delete(oldest);
+    }
+    const exp = Math.floor(Date.now() / 1000) + IMAGE_TTL_SECONDS;
+    const sig = signImage(token, id, exp);
+    return {
+      id,
+      url: `${baseUrl}/v1/images/${id}?exp=${exp}&sig=${sig}`,
+      window,
+      width,
+      height,
+    };
+  };
 
   const broadcast = (event: ProtocolEvent): void => {
     const payload = JSON.stringify(event);
@@ -77,6 +121,27 @@ export function createFakeAddinServer(options: FakeAddinOptions = {}): FakeAddin
         return errorResponse("internal", "WebSocket upgrade failed.");
       }
 
+      if (req.method === "GET" && url.pathname.startsWith("/v1/images/")) {
+        const id = url.pathname.slice("/v1/images/".length);
+        if (!id || id.includes("/")) {
+          return errorResponse("not_found", "Image ID is required.");
+        }
+        if (!verifyImageSignature(token, id, url.searchParams.get("exp"), url.searchParams.get("sig"))) {
+          return errorResponse("unauthorized", "Invalid or expired image signature.");
+        }
+        const png = images.get(id);
+        if (!png) {
+          return errorResponse("not_found", `Image not found: ${id}`);
+        }
+        return new Response(png, {
+          status: 200,
+          headers: {
+            "content-type": "image/png",
+            "cache-control": "private, max-age=3600",
+          },
+        });
+      }
+
       if (req.method !== "POST" || !url.pathname.startsWith("/v1/")) {
         return errorResponse("not_found", `Unknown route ${req.method} ${url.pathname}`);
       }
@@ -87,7 +152,7 @@ export function createFakeAddinServer(options: FakeAddinOptions = {}): FakeAddin
       }
 
       const operation = url.pathname.slice("/v1/".length);
-      return handleOperation(req, operation, drawing, broadcast);
+      return handleOperation(req, operation, drawing, storeImage, broadcast);
     },
     websocket: {
       open(ws) {
@@ -102,9 +167,10 @@ export function createFakeAddinServer(options: FakeAddinOptions = {}): FakeAddin
   });
 
   const port = server.port ?? 0;
+  baseUrl = `http://127.0.0.1:${port}`;
 
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: baseUrl,
     port,
     token,
     drawing,
@@ -134,6 +200,7 @@ async function handleOperation(
   req: Request,
   operation: string,
   drawing: FakeDrawing,
+  storeImage: StoreImageFn,
   broadcast: (event: ProtocolEvent) => void,
 ): Promise<Response> {
   let body: unknown;
@@ -167,17 +234,27 @@ async function handleOperation(
         return okResponse(drawing.aggregate(body as AggregateRequest));
       case "show":
         return okResponse(drawing.show(body as ShowRequest));
-      case "snapshot":
-        return okResponse(drawing.snapshot(body as SnapshotRequest));
+      case "snapshot": {
+        const snapReq = body as SnapshotRequest;
+        const result = drawing.snapshot(snapReq, storeImage);
+        broadcast({
+          type: "snapshot",
+          turn: typeof snapReq.turn === "string" && snapReq.turn.length > 0 ? snapReq.turn : null,
+          image: result.image,
+        });
+        return okResponse(result);
+      }
       case "edit": {
         const editReq = body as EditRequest;
-        const result = drawing.edit(editReq);
+        const result = drawing.edit(editReq, storeImage);
         broadcast({
           type: "changes",
           turn: editReq.turn,
           batch: result.batch,
           label: editReq.label,
           changes: result.changes,
+          before: result.before,
+          after: result.after,
         });
         return okResponse(result);
       }

@@ -209,15 +209,23 @@ export interface ShowRequest {
 
 export type ShowResult = Record<string, never>;
 
+export interface ProtocolImage {
+  id: string;
+  url: string;
+  window: Box;
+  width: number;
+  height: number;
+}
+
 export interface SnapshotRequest {
   window?: Box;
   width?: number;
+  turn?: string;
 }
 
 export interface SnapshotResult {
-  mime: "image/png";
+  image: ProtocolImage;
   data: string;
-  window: Box;
 }
 
 export interface AddLineInput {
@@ -362,6 +370,8 @@ export interface EditRequest {
 export interface EditResult {
   batch: number;
   changes: Change[];
+  before: ProtocolImage | null;
+  after: ProtocolImage | null;
 }
 
 export interface UndoRequest {
@@ -413,6 +423,14 @@ export interface ChangesEvent {
   batch: number;
   label: string;
   changes: Change[];
+  before: ProtocolImage | null;
+  after: ProtocolImage | null;
+}
+
+export interface SnapshotEvent {
+  type: "snapshot";
+  turn: string | null;
+  image: ProtocolImage;
 }
 
 export interface UndoneEvent {
@@ -421,4 +439,4 @@ export interface UndoneEvent {
   batches: number[];
 }
 
-export type ProtocolEvent = StatusEvent | SelectionEvent | ChangesEvent | UndoneEvent;
+export type ProtocolEvent = StatusEvent | SelectionEvent | ChangesEvent | SnapshotEvent | UndoneEvent;

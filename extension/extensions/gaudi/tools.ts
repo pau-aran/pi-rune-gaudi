@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { callAddin, formatClientError, type AddinClientError } from "./client.ts";
+import type { GaudiSessionState } from "./edit-tools.ts";
 import type {
   AggregateResult,
   InfoResult,
@@ -172,7 +173,7 @@ export function registerPhase0Tools(pi: ExtensionAPI): void {
   });
 }
 
-export function registerPhase1Tools(pi: ExtensionAPI): void {
+export function registerPhase1Tools(pi: ExtensionAPI, state: GaudiSessionState): void {
   pi.registerTool({
     name: "gaudi_query",
     label: "Gaudi Query",
@@ -247,8 +248,8 @@ export function registerPhase1Tools(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "gaudi_snapshot",
     label: "Gaudi Snapshot",
-    description: "Capture a PNG image of the drawing (full extents or a specific window) so you can visually inspect the plan before or after edits.",
-    promptSnippet: "Capture a PNG snapshot of the drawing extents or a coordinate window",
+    description: "Capture an AutoCAD-drawn PNG image of a region of the drawing (full extents or a window); the model sees it and the panel shows it.",
+    promptSnippet: "Capture an AutoCAD-drawn PNG snapshot of the extents or a coordinate window",
     promptGuidelines: [
       "Use gaudi_snapshot before and after edits to visually verify geometry and placement.",
     ],
@@ -260,15 +261,20 @@ export function registerPhase1Tools(pi: ExtensionAPI): void {
     async execute(_toolCallId, params, signal) {
       const body: Record<string, unknown> = { width: params.width ?? 1024 };
       if (params.window !== undefined) body.window = params.window;
+      if (state.currentTurnId) body.turn = state.currentTurnId;
       const res = await callAddin<SnapshotResult>("snapshot", body, { signal });
       if (!res.ok) return errorResult(res.error);
-      const [minX, minY, maxX, maxY] = res.value.window;
+      const { image, data } = res.value;
+      const [minX, minY, maxX, maxY] = image.window;
       return {
         content: [
-          { type: "text", text: `Snapshot captured for window [${minX}, ${minY}, ${maxX}, ${maxY}] (${res.value.mime}).` },
-          { type: "image", data: res.value.data, mimeType: res.value.mime },
+          {
+            type: "text",
+            text: `Snapshot ${image.id} (${image.width}x${image.height}) captured for window [${minX}, ${minY}, ${maxX}, ${maxY}].`,
+          },
+          { type: "image", data, mimeType: "image/png" },
         ],
-        details: { window: res.value.window, mime: res.value.mime },
+        details: { image },
       };
     },
   });
