@@ -1,6 +1,13 @@
 import type { ServerWebSocket } from "bun";
-import type { ProtocolErrorCode, ProtocolEvent } from "../extensions/gaudi/protocol.ts";
-import { FakeDrawing, type DrawingSeed } from "./drawing.ts";
+import type {
+  AggregateRequest,
+  ProtocolErrorCode,
+  ProtocolEvent,
+  QueryRequest,
+  ShowRequest,
+  SnapshotRequest,
+} from "../extensions/gaudi/protocol.ts";
+import { FakeDrawing, FakeOpError, type DrawingSeed } from "./drawing.ts";
 
 export interface FakeAddinOptions {
   port?: number;
@@ -15,6 +22,7 @@ export interface FakeAddinServer {
   readonly drawing: FakeDrawing;
   setBusy(busy: boolean): void;
   setDocumentOpen(open: boolean): void;
+  setSelection(handles: string[]): void;
   stop(): void;
 }
 
@@ -103,6 +111,14 @@ export function createFakeAddinServer(options: FakeAddinOptions = {}): FakeAddin
       drawing.document = open ? (savedDocument ? { ...savedDocument } : null) : null;
       broadcast({ type: "status", ...drawing.status() });
     },
+    setSelection(handles: string[]) {
+      drawing.selection = new Set(handles);
+      broadcast({
+        type: "selection",
+        handles: handles.slice(0, 100),
+        count: handles.length,
+      });
+    },
     stop() {
       server.stop(true);
     },
@@ -131,11 +147,27 @@ async function handleOperation(req: Request, operation: string, drawing: FakeDra
     return errorResponse("no_document", "No drawing is open.");
   }
 
-  if (operation === "info") {
-    return okResponse(drawing.info());
+  try {
+    switch (operation) {
+      case "info":
+        return okResponse(drawing.info());
+      case "query":
+        return okResponse(drawing.query(body as QueryRequest));
+      case "aggregate":
+        return okResponse(drawing.aggregate(body as AggregateRequest));
+      case "show":
+        return okResponse(drawing.show(body as ShowRequest));
+      case "snapshot":
+        return okResponse(drawing.snapshot(body as SnapshotRequest));
+      default:
+        return errorResponse("not_found", `Unknown operation: ${operation}`);
+    }
+  } catch (err) {
+    if (err instanceof FakeOpError) {
+      return errorResponse(err.code, err.message);
+    }
+    return errorResponse("internal", err instanceof Error ? err.message : String(err));
   }
-
-  return errorResponse("not_found", `Unknown operation: ${operation}`);
 }
 
 if (import.meta.main) {

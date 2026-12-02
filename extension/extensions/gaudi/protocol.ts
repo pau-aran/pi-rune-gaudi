@@ -163,8 +163,71 @@ export interface InfoResult {
   extents: Box;
 }
 
+export interface QueryFilter {
+  types?: EntityType[];
+  layers?: string[];
+  block?: string;
+  within?: Box;
+  text?: string;
+  handles?: string[];
+  selection?: boolean;
+}
+
+export interface QueryRequest extends QueryFilter {
+  offset?: number;
+  limit?: number;
+}
+
+export interface QueryResult {
+  entities: Entity[];
+  total: number;
+  offset: number;
+}
+
+export type AggregateGroupBy = "layer" | "type" | "block";
+
+export interface AggregateRequest extends QueryFilter {
+  groupBy: AggregateGroupBy;
+}
+
+export interface AggregateGroup {
+  key: string;
+  count: number;
+  length: number;
+  area: number;
+}
+
+export interface AggregateResult {
+  groups: AggregateGroup[];
+}
+
+export interface ShowRequest {
+  handles: string[];
+  zoom?: boolean;
+  highlight?: boolean;
+}
+
+export type ShowResult = Record<string, never>;
+
+export interface SnapshotRequest {
+  window?: Box;
+  width?: number;
+}
+
+export interface SnapshotResult {
+  mime: "image/png";
+  data: string;
+  window: Box;
+}
+
 export interface StatusEvent extends StatusResult {
   type: "status";
 }
 
-export type ProtocolEvent = StatusEvent;
+export interface SelectionEvent {
+  type: "selection";
+  handles: string[];
+  count: number;
+}
+
+export type ProtocolEvent = StatusEvent | SelectionEvent;

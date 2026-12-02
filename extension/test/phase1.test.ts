@@ -1,0 +1,178 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { callAddin } from "../extensions/gaudi/client.ts";
+import type { AggregateResult, QueryResult } from "../extensions/gaudi/protocol.ts";
+import { createFakeAddinServer, type FakeAddinServer } from "../fake-addin/server.ts";
+import { createExtensionHarness } from "./harness.ts";
+
+describe("Phase 1: query, aggregate, show, snapshot, and selection events", () => {
+  let server: FakeAddinServer;
+  const prevUrl = process.env.GAUDI_ADDIN_URL;
+  const prevToken = process.env.GAUDI_ADDIN_TOKEN;
+
+  beforeAll(() => {
+    server = createFakeAddinServer({ token: "phase1-token" });
+    process.env.GAUDI_ADDIN_URL = server.url;
+    process.env.GAUDI_ADDIN_TOKEN = server.token;
+  });
+
+  afterAll(() => {
+    server.stop();
+    if (prevUrl === undefined) delete process.env.GAUDI_ADDIN_URL;
+    else process.env.GAUDI_ADDIN_URL = prevUrl;
+    if (prevToken === undefined) delete process.env.GAUDI_ADDIN_TOKEN;
+    else process.env.GAUDI_ADDIN_TOKEN = prevToken;
+  });
+
+  beforeEach(() => {
+    server.setSelection([]);
+    server.drawing.highlighted.clear();
+  });
+
+  test("gaudi_query filters by type, layer, block, within, text, handles, selection, and pages", async () => {
+    const h = createExtensionHarness();
+
+    const partitions = await h.callTool("gaudi_query", { types: ["line"], layers: ["TABIQUES"] });
+    expect(partitions.isError).toBeUndefined();
+    const pq = (partitions.details as { query: QueryResult }).query;
+    expect(pq.total).toBe(5);
+    expect(pq.entities.every((e) => e.type === "line" && e.layer === "TABIQUES")).toBe(true);
+
+    const paged = await h.callTool("gaudi_query", { types: ["line"], layers: ["TABIQUES"], offset: 2, limit: 2 });
+    const pagedRes = (paged.details as { query: QueryResult }).query;
+    expect(pagedRes.total).toBe(5);
+    expect(pagedRes.offset).toBe(2);
+    expect(pagedRes.entities).toHaveLength(2);
+    expect(pagedRes.entities.map((e) => e.handle)).toEqual(["104", "105"]);
+
+    const doors = await h.callTool("gaudi_query", { block: "PUERTA_80" });
+    expect((doors.details as { query: QueryResult }).query.total).toBe(3);
+
+    // Case-insensitive text match covers text entity + insert attribute value ("Cocina")
+    const cocina = await h.callTool("gaudi_query", { text: "cocina" });
+    const cocinaHandles = (cocina.details as { query: QueryResult }).query.entities.map((e) => e.handle).sort();
+    expect(cocinaHandles).toEqual(["108", "114"]);
+
+    // Within bounding box of Baño (4500..6100, 3500..6500)
+    const bano = await h.callTool("gaudi_query", {
+      types: ["text"],
+      within: [4500, 3500, 6100, 6500],
+    });
+    expect((bano.details as { query: QueryResult }).query.entities.map((e) => e.handle)).toEqual(["116"]);
+
+    // Current user selection
+    server.setSelection(["102", "103"]);
+    const sel = await h.callTool("gaudi_query", { selection: true });
+    expect((sel.details as { query: QueryResult }).query.entities.map((e) => e.handle)).toEqual(["102", "103"]);
+
+    // Protocol rejects limit > 500
+    const badLimit = await callAddin("query", { limit: 501 });
+    expect(badLimit.ok).toBe(false);
+    if (!badLimit.ok && badLimit.error._tag === "AddinProtocolError") {
+      expect(badLimit.error.code).toBe("invalid");
+      expect(badLimit.error.message).toContain("limit");
+    }
+  });
+
+  test("gaudi_aggregate computes counts, lengths, and areas by layer, type, and block", async () => {
+    const h = createExtensionHarness();
+
+    const byLayer = await h.callTool("gaudi_aggregate", { groupBy: "layer", layers: ["TABIQUES", "ZONAS"] });
+    const groups = (byLayer.details as { aggregate: AggregateResult }).aggregate.groups;
+    expect(groups).toHaveLength(2);
+
+    const tabiques = groups.find((g) => g.key === "TABIQUES")!;
+    // 2200 + 3000 + 4200 + 4200 + 3000 = 16600 mm
+    expect(tabiques.count).toBe(5);
+    expect(tabiques.length).toBe(16600);
+    expect(tabiques.area).toBe(0);
+
+    const zonas = groups.find((g) => g.key === "ZONAS")!;
+    // 5 rooms totaling 52.08 m² = 52_080_000 mm²
+    expect(zonas.count).toBe(5);
+    expect(zonas.area).toBe(52_080_000);
+
+    const byBlock = await h.callTool("gaudi_aggregate", { groupBy: "block" });
+    const blockGroups = (byBlock.details as { aggregate: AggregateResult }).aggregate.groups;
+    expect(blockGroups.find((g) => g.key === "PUERTA_80")?.count).toBe(3);
+    expect(blockGroups.find((g) => g.key === "CAJETIN_A1")?.count).toBe(1);
+
+    const byType = await h.callTool("gaudi_aggregate", { groupBy: "type", layers: ["CARPINTERIA"] });
+    const typeGroups = (byType.details as { aggregate: AggregateResult }).aggregate.groups;
+    expect(typeGroups.map((g) => [g.key, g.count])).toEqual([
+      ["arc", 1],
+      ["insert", 6],
+    ]);
+  });
+
+  test("gaudi_show highlights and zooms entities, clears on empty, and errors on missing handle", async () => {
+    const h = createExtensionHarness();
+
+    const show = await h.callTool("gaudi_show", { handles: ["102", "103"] });
+    expect(show.isError).toBeUndefined();
+    expect([...server.drawing.highlighted]).toEqual(["102", "103"]);
+    expect(server.drawing.lastZoom).toEqual([4500, 300, 4500, 6500]);
+
+    const clear = await h.callTool("gaudi_show", { handles: [] });
+    expect(clear.isError).toBeUndefined();
+    expect(server.drawing.highlighted.size).toBe(0);
+
+    const missing = await h.callTool("gaudi_show", { handles: ["DEAD"] });
+    expect(missing.isError).toBe(true);
+    expect((missing.details as { error: { code: string } }).error.code).toBe("not_found");
+  });
+
+  test("gaudi_snapshot returns a valid PNG image block for extents and custom window", async () => {
+    const h = createExtensionHarness();
+
+    const full = await h.callTool("gaudi_snapshot", { width: 320 });
+    expect(full.isError).toBeUndefined();
+    const img = full.content.find((c) => c.type === "image");
+    expect(img).toBeDefined();
+    if (img && img.type === "image") {
+      expect(img.mimeType).toBe("image/png");
+      const bytes = Buffer.from(img.data, "base64");
+      // PNG magic bytes: 89 50 4E 47 0D 0A 1A 0A
+      expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+      // IHDR width at bytes 16..20
+      expect(bytes.readUInt32BE(16)).toBe(320);
+    }
+
+    const cropped = await h.callTool("gaudi_snapshot", { window: [4500, 300, 8700, 2500], width: 256 });
+    expect(cropped.isError).toBeUndefined();
+    expect((cropped.details as { window: number[] }).window).toEqual([4500, 300, 8700, 2500]);
+  });
+
+  test("WebSocket emits selection events capped at 100 handles with full count", async () => {
+    const wsUrl = `${server.url.replace("http://", "ws://")}/v1/events?token=${server.token}`;
+    const received: Array<Record<string, unknown>> = [];
+
+    await new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error("Timed out waiting for selection event"));
+      }, 3000);
+
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+        received.push(msg);
+        if (msg.type === "status") {
+          const many = Array.from({ length: 120 }, (_, i) => i.toString(16).toUpperCase());
+          server.setSelection(many);
+        } else if (msg.type === "selection") {
+          clearTimeout(timer);
+          ws.close();
+          resolve();
+        }
+      };
+      ws.onerror = (err) => {
+        clearTimeout(timer);
+        reject(err);
+      };
+    });
+
+    const sel = received.find((m) => m.type === "selection") as { handles: string[]; count: number } | undefined;
+    expect(sel?.count).toBe(120);
+    expect(sel?.handles).toHaveLength(100);
+  });
+});

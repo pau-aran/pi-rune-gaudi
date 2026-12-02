@@ -1,4 +1,7 @@
 import type {
+  AggregateGroup,
+  AggregateRequest,
+  AggregateResult,
   Box,
   DocumentInfo,
   Entity,
@@ -6,9 +9,24 @@ import type {
   LayerInfo,
   LayoutInfo,
   Point,
+  ProtocolErrorCode,
+  QueryFilter,
+  QueryRequest,
+  QueryResult,
+  ShowRequest,
+  ShowResult,
+  SnapshotRequest,
+  SnapshotResult,
   StatusResult,
 } from "../extensions/gaudi/protocol.ts";
 import defaultFixture from "./fixture.json";
+import { renderDrawingPng } from "./png.ts";
+
+export class FakeOpError extends Error {
+  constructor(readonly code: ProtocolErrorCode, message: string) {
+    super(message);
+  }
+}
 
 export interface LayerSeed {
   name: string;
@@ -71,6 +89,60 @@ export function bboxFromPoints(points: Point[]): Box {
     if (y > maxY) maxY = y;
   }
   return [minX, minY, maxX, maxY];
+}
+
+export function boxesIntersect(a: Box, b: Box): boolean {
+  return !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
+}
+
+function isBox(v: unknown): v is Box {
+  return (
+    Array.isArray(v) &&
+    v.length === 4 &&
+    v.every((n) => typeof n === "number" && Number.isFinite(n)) &&
+    (v[0] as number) <= (v[2] as number) &&
+    (v[1] as number) <= (v[3] as number)
+  );
+}
+
+function matchesText(e: Entity, needle: string): boolean {
+  if (e.type === "text" || e.type === "mtext" || e.type === "dimension") {
+    return e.text.toLowerCase().includes(needle);
+  }
+  if (e.type === "insert") {
+    return Object.values(e.attributes).some((val) => val.toLowerCase().includes(needle));
+  }
+  return false;
+}
+
+function entityLength(e: Entity): number {
+  switch (e.type) {
+    case "line":
+    case "polyline":
+      return e.length;
+    case "circle":
+      return 2 * Math.PI * e.radius;
+    case "arc": {
+      let sweep = ((e.endAngle - e.startAngle) % 360 + 360) % 360;
+      if (sweep === 0) sweep = 360;
+      return e.radius * ((sweep * Math.PI) / 180);
+    }
+    default:
+      return 0;
+  }
+}
+
+function entityArea(e: Entity): number {
+  switch (e.type) {
+    case "polyline":
+      return e.closed ? (e.area ?? 0) : 0;
+    case "circle":
+      return Math.PI * e.radius * e.radius;
+    case "hatch":
+      return e.area;
+    default:
+      return 0;
+  }
 }
 
 export function hydrateEntity(raw: Record<string, unknown>): Entity {
@@ -241,6 +313,9 @@ export class FakeDrawing {
   textStyles: string[];
   dimStyles: string[];
   entities: Map<string, Entity>;
+  selection: Set<string> = new Set();
+  highlighted: Set<string> = new Set();
+  lastZoom: Box | null = null;
 
   constructor(seed: DrawingSeed = structuredClone(defaultFixture) as DrawingSeed) {
     this.autocad = seed.autocad;
@@ -309,6 +384,134 @@ export class FakeDrawing {
       textStyles: [...this.textStyles],
       dimStyles: [...this.dimStyles],
       extents: this.extents(),
+    };
+  }
+
+  private filterEntities(filter: QueryFilter): Entity[] {
+    if (filter.within !== undefined && !isBox(filter.within)) {
+      throw new FakeOpError("invalid", "within must be [minX, minY, maxX, maxY].");
+    }
+    const typeSet = filter.types ? new Set(filter.types) : null;
+    const layerSet = filter.layers ? new Set(filter.layers) : null;
+    const handleSet = filter.handles ? new Set(filter.handles) : null;
+    const needle = filter.text !== undefined ? filter.text.toLowerCase() : null;
+
+    const matched: Entity[] = [];
+    for (const e of this.entities.values()) {
+      if (typeSet && !typeSet.has(e.type)) continue;
+      if (layerSet && !layerSet.has(e.layer)) continue;
+      if (filter.block !== undefined && (e.type !== "insert" || e.name !== filter.block)) continue;
+      if (filter.within && !boxesIntersect(e.bbox, filter.within)) continue;
+      if (needle !== null && !matchesText(e, needle)) continue;
+      if (handleSet && !handleSet.has(e.handle)) continue;
+      if (filter.selection === true && !this.selection.has(e.handle)) continue;
+      matched.push(structuredClone(e));
+    }
+    return matched;
+  }
+
+  query(req: QueryRequest): QueryResult {
+    const offset = req.offset ?? 0;
+    const limit = req.limit ?? 100;
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw new FakeOpError("invalid", "offset must be a non-negative integer.");
+    }
+    if (!Number.isInteger(limit) || limit < 0 || limit > 500) {
+      throw new FakeOpError("invalid", "limit must be an integer between 0 and 500.");
+    }
+    const matched = this.filterEntities(req);
+    return {
+      entities: matched.slice(offset, offset + limit),
+      total: matched.length,
+      offset,
+    };
+  }
+
+  aggregate(req: AggregateRequest): AggregateResult {
+    if (req.groupBy !== "layer" && req.groupBy !== "type" && req.groupBy !== "block") {
+      throw new FakeOpError("invalid", "groupBy must be 'layer', 'type', or 'block'.");
+    }
+    const matched = this.filterEntities(req);
+    const map = new Map<string, AggregateGroup>();
+
+    for (const e of matched) {
+      let key: string | null;
+      if (req.groupBy === "layer") key = e.layer;
+      else if (req.groupBy === "type") key = e.type;
+      else key = e.type === "insert" ? e.name : null;
+
+      if (key === null) continue;
+      const g = map.get(key) ?? { key, count: 0, length: 0, area: 0 };
+      g.count += 1;
+      g.length += entityLength(e);
+      g.area += entityArea(e);
+      map.set(key, g);
+    }
+
+    const groups = [...map.values()]
+      .map((g) => ({
+        key: g.key,
+        count: g.count,
+        length: Math.round(g.length * 1000) / 1000,
+        area: Math.round(g.area * 1000) / 1000,
+      }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+
+    return { groups };
+  }
+
+  show(req: ShowRequest): ShowResult {
+    if (!Array.isArray(req.handles)) {
+      throw new FakeOpError("invalid", "handles must be an array of entity handles.");
+    }
+    if (req.handles.length === 0) {
+      this.highlighted.clear();
+      return {};
+    }
+    const found: Entity[] = [];
+    for (const h of req.handles) {
+      const entity = this.entities.get(h);
+      if (!entity) {
+        throw new FakeOpError("not_found", `Entity handle not found: ${h}`);
+      }
+      found.push(entity);
+    }
+    if (req.highlight !== false) {
+      this.highlighted = new Set(req.handles);
+    }
+    if (req.zoom !== false) {
+      const pts: Point[] = found.flatMap((e): Point[] => [
+        [e.bbox[0], e.bbox[1]],
+        [e.bbox[2], e.bbox[3]],
+      ]);
+      this.lastZoom = bboxFromPoints(pts);
+    }
+    return {};
+  }
+
+  snapshot(req: SnapshotRequest): SnapshotResult {
+    const width = req.width ?? 1024;
+    if (!Number.isInteger(width) || width < 16 || width > 4096) {
+      throw new FakeOpError("invalid", "width must be an integer between 16 and 4096.");
+    }
+    if (req.window !== undefined && !isBox(req.window)) {
+      throw new FakeOpError("invalid", "window must be [minX, minY, maxX, maxY].");
+    }
+    const windowBox: Box = req.window ? [...req.window] : this.extents();
+    const layerColors = new Map<string, number>();
+    for (const l of this.layers.values()) {
+      layerColors.set(l.name, l.color);
+    }
+    const visible = [...this.entities.values()].filter((e) => {
+      const layer = this.layers.get(e.layer);
+      if (layer && (!layer.on || layer.frozen)) return false;
+      return boxesIntersect(e.bbox, windowBox);
+    });
+    const png = renderDrawingPng(visible, layerColors, this.highlighted, windowBox, width);
+    return {
+      mime: "image/png",
+      data: Buffer.from(png).toString("base64"),
+      window: windowBox,
     };
   }
 }

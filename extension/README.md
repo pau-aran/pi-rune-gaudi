@@ -2,6 +2,15 @@
 
 Pi package exposing the `gaudi_*` AutoCAD tools as a client of [`docs/protocol.md`](../docs/protocol.md), plus a TypeScript fake add-in server for development and testing on Linux without AutoCAD.
 
+## Tools
+
+- `gaudi_status` — connected AutoCAD, open documents, active drawing, units, layout, busy state
+- `gaudi_info` — layers, blocks, layouts, text/dimension styles, extents
+- `gaudi_query` — paged entity query by type, layer, block, window, text, handles, or selection
+- `gaudi_aggregate` — counts, lengths, and areas grouped by layer, type, or block
+- `gaudi_show` — zoom to and highlight entities in AutoCAD
+- `gaudi_snapshot` — capture a PNG snapshot of the drawing extents or a window
+
 ## Discovery & Configuration
 
 The extension connects to the Gaudi add-in using:
