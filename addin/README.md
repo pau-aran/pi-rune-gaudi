@@ -12,6 +12,8 @@ The server side of [`docs/protocol.md`](../docs/protocol.md): a .NET add-in that
 
 The seam is `Gaudi.Core/IAutoCad.cs`. `Post` runs work on AutoCAD's main thread; the other members are small primitives (status, tables, entities, selection) that the core calls from that work. Everything protocol-shaped (parsing, checks, filters, paging, counts, sums, errors, events) is in the core, so the tests cover it.
 
+Not built yet: the `command` operation (outside phases 0 to 3). It answers `not_found` like any unknown operation.
+
 ### Where the protocol leaves room
 
 These are this add-in's readings of `docs/protocol.md`; they do not change it.
