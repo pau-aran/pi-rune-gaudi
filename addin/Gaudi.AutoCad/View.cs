@@ -20,15 +20,12 @@ sealed partial class AutoCad
     List<ObjectId> highlighted = [];
 
     /// <summary>The entity with <paramref name="handle"/> in the current space, or <c>not_found</c> naming <paramref name="field"/>.</summary>
-    static Db.Entity Open(Transaction tr, Database db, string handle, string field, OpenMode mode = OpenMode.ForRead)
+    static Db.Entity Open(Transaction tr, Database db, string handle, string field)
     {
         if (long.TryParse(handle, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value)
             && db.TryGetObjectId(new Handle(value), out var id) && !id.IsErased
             && tr.GetObject(id, OpenMode.ForRead) is Db.Entity e && e.OwnerId == db.CurrentSpaceId)
-        {
-            if (mode == OpenMode.ForWrite) e.UpgradeOpen();
             return e;
-        }
         throw new ApiError("not_found", $"{field}: no entity {handle} in the current space");
     }
 

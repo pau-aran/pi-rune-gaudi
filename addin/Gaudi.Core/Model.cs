@@ -135,6 +135,54 @@ public sealed record SnapshotBody
     public int Width { get; init; } = 1024;
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EditBody
+{
+    public string? Turn { get; init; }
+    public string? Label { get; init; }
+    public EditOp[]? Ops { get; init; }
+}
+
+/// <summary>One op of an <c>edit</c> batch; which fields apply depends on <see cref="Op"/> (docs/protocol.md).</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EditOp
+{
+    public string? Op { get; init; }
+    public Entity? Entity { get; init; }
+    public string[]? Handles { get; init; }
+    public double[]? Delta { get; init; }
+    public double[]? Base { get; init; }
+    public double? Angle { get; init; }
+    public double? Factor { get; init; }
+    public double[][]? Line { get; init; }
+    public bool? Keep { get; init; }
+    public string? Handle { get; init; }
+    public double? Distance { get; init; }
+    public double[]? Side { get; init; }
+    public double[]? Window { get; init; }
+    public Props? Props { get; init; }
+    public string? Action { get; init; }
+    public string? Name { get; init; }
+}
+
+/// <summary>Properties for the <c>set</c> and <c>layer</c> ops.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record Props
+{
+    public string? Layer { get; init; }
+    public int? Color { get; init; }
+    public string? Linetype { get; init; }
+    public string? Text { get; init; }
+    public double? Height { get; init; }
+    public Dictionary<string, string>? Attributes { get; init; }
+    public string? NewName { get; init; }
+    public bool? On { get; init; }
+    public bool? Frozen { get; init; }
+    public bool? Locked { get; init; }
+}
+
+public sealed record Change(string Kind, string Handle, string Type, string? Layer, Entity? Before, Entity? After);
+
 public sealed record QueryResult(IReadOnlyList<Entity> Entities, int Total, int Offset);
 
 public sealed record Group(string Key, int Count, double Length, double Area);

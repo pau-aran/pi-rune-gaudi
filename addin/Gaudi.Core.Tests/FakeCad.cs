@@ -77,6 +77,18 @@ sealed class FakeCad : IAutoCad
         Shown = (handles, zoom, highlight);
     }
 
+    public readonly List<IReadOnlyList<EditOp>> Edits = [];
+    public ApiError? EditFails;
+
+    /// <summary>Deletes for <c>delete</c>; reports every other op as a change to its first handle.</summary>
+    public IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops)
+    {
+        Document();
+        if (EditFails != null) throw EditFails;
+        Edits.Add(ops);
+        return ops.Select(o => new Change(o.Op == "delete" ? "deleted" : "modified", o.Handles?[0] ?? "0", "line", "0", new Entity { Type = "line" }, o.Op == "delete" ? null : new Entity { Type = "line" })).ToList();
+    }
+
     public (double[] Window, int Width, int Height)? Snapped;
 
     public byte[] Snapshot(double[] window, int width, int height)

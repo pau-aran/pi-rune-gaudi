@@ -26,4 +26,10 @@ public interface IAutoCad
 
     /// <summary>A PNG image, <paramref name="width"/> by <paramref name="height"/> pixels, of <paramref name="window"/>, which has the same aspect ratio.</summary>
     byte[] Snapshot(double[] window, int width, int height);
+
+    /// <summary>
+    /// Applies checked ops as one undo group, in command context. All or nothing: on failure nothing changes and
+    /// the error names the op, as in <c>ops[2].handles[0]</c>.
+    /// </summary>
+    IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops);
 }

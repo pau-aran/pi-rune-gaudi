@@ -1,7 +1,7 @@
 namespace Gaudi;
 
 /// <summary>Checks of request fields that JSON types cannot express. Each failure names the field.</summary>
-static class Check
+static partial class Check
 {
     public static readonly string[] EntityTypes = ["line", "polyline", "circle", "arc", "text", "mtext", "insert", "dimension", "hatch", "other"];
 

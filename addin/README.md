@@ -23,6 +23,7 @@ These are this add-in's readings of `docs/protocol.md`; they do not change it.
 - `dimension.points`: `linear` and `aligned` `[ext1, ext2, dimLine]`; `angular` `[line1Start, line1End, line2Start, line2End, arc]` or `[center, ext1, ext2, arc]`; `radial` `[center, chord]`; `diameter` `[chord, farChord]`. Ordinate and arc-length dimensions are `other`.
 - `aggregate` lengths: lines, polylines, arcs, circles. Areas: closed polylines, circles, hatches.
 - `show`: `zoom` and `highlight` default to `true`. A highlight stays until the next `show` (or a regen). Handles outside the current space are `not_found`.
+- `edit`: `label` is optional. An op with a field it does not use fails (`ops[0].angle: not used by move`). New entities take the drawing's defaults (current layer, text style, `TEXTSIZE`, dimension style) for what they leave out; `layer`, `linetype` and styles must exist (`not_found`), so create a layer in an earlier op of the same batch. A linear dimension is vertical when its dimension-line point lies beside the two points, else horizontal, as with DIMLINEAR. `hatch.pattern` defaults to `SOLID`. `mirror` mirrors text too (as with `MIRRTEXT` 1). `stretch` skips locked layers, as STRETCH does. Layer ops report no entity changes; a layer colour is 1 to 255.
 - `snapshot` renders the current space in plan on a black background. Without `window` it shows the extents plus 5 %. The image is `width` pixels wide and at most 4096 high; the returned `window` is the requested one grown about its centre to the image's shape.
 - Layer, block and style names compare case-insensitively, as in AutoCAD; so do handles.
 
@@ -90,6 +91,7 @@ Unverified, because it needs a real AutoCAD:
 - `info`: the tables as read, entity types (dynamic blocks count under their own name), extents from entity bounds.
 - `query` and `aggregate`: each entity type's fields as read from AutoCAD (angles, polyline bulges and areas, attributes, dimension points, `associative` through the `AcDbDimAssoc` reactor, hatch areas); `selection: true` through `Editor.SelectImplied` outside a command; speed on large drawings (every query reads the whole current space).
 - `selection` events from `ImpliedSelectionChanged`, and on switching drawings.
+- `edit`: every op against real geometry; that `ExecuteInCommandContextAsync` lets `Editor.Command("_.UNDO", ...)` run, that the batch is one Ctrl+Z, and that a failed batch leaves no change and no undo mark; deep-clone copies inside the transaction; offset side choice; stretch points; hatch association; attributes on new inserts.
 - `show`: highlight and unhighlight from outside a command, the zoom maths for twisted or non-plan views.
 - `snapshot`: the whole off-screen path (`KernelDescriptor`, `CreateAutoCADOffScreenDevice`, `View.GetSnapshot`): that it renders at all, line weights, colours, and that paper space renders.
 - `Terminate` running at AutoCAD exit, so that `addin.json` is deleted.
