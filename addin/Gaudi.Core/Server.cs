@@ -10,7 +10,7 @@ namespace Gaudi;
 
 /// <summary>
 /// The loopback HTTP and WebSocket server of docs/protocol.md. Starts listening on a free port when constructed.
-/// The add-in reports AutoCAD events through <see cref="StatusChanged"/> and <see cref="Busy"/>.
+/// The add-in reports AutoCAD events through <see cref="StatusChanged"/>, <see cref="Busy"/> and <see cref="Selection"/>.
 /// </summary>
 public sealed partial class Server : IDisposable
 {
@@ -23,6 +23,8 @@ public sealed partial class Server : IDisposable
     readonly object gate = new();
     JsonObject? lastStatus;
     bool busy;
+    readonly Timer selectionTimer;
+    IReadOnlyList<string> selection = [];
 
     /// <summary>How long a request waits for AutoCAD before it fails with <c>busy</c>.</summary>
     internal TimeSpan BusyAfter = TimeSpan.FromSeconds(10);
@@ -34,6 +36,7 @@ public sealed partial class Server : IDisposable
     public Server(IAutoCad cad)
     {
         this.cad = cad;
+        selectionTimer = new Timer(_ => SendSelection());
         listener.Start();
         _ = Accept();
     }
@@ -41,6 +44,7 @@ public sealed partial class Server : IDisposable
     public void Dispose()
     {
         listener.Stop();
+        selectionTimer.Dispose();
         lock (gate)
         {
             foreach (var client in clients) client.Socket.Abort();
@@ -63,6 +67,27 @@ public sealed partial class Server : IDisposable
             status = lastStatus?.DeepClone().AsObject();
         }
         if (status != null) Broadcast("status", status);
+    }
+
+    /// <summary>The user's selection changed: send a <c>selection</c> event once it has been still for 200 ms.</summary>
+    public void Selection(IReadOnlyList<string> handles)
+    {
+        lock (gate)
+        {
+            selection = handles;
+            selectionTimer.Change(TimeSpan.FromMilliseconds(200), Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    void SendSelection()
+    {
+        IReadOnlyList<string> handles;
+        lock (gate) handles = selection;
+        Broadcast("selection", new JsonObject
+        {
+            ["handles"] = new JsonArray(handles.Take(100).Select(h => (JsonNode)h).ToArray()),
+            ["count"] = handles.Count,
+        });
     }
 
     /// <summary>

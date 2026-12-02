@@ -63,7 +63,11 @@ sealed partial class AutoCad : IAutoCad
             Watch(e.Document);
             server.StatusChanged();
         };
-        docs.DocumentActivated += (_, _) => server.StatusChanged();
+        docs.DocumentActivated += (_, e) =>
+        {
+            server.StatusChanged();
+            server.Selection(SelectionOf(e.Document));
+        };
         docs.DocumentDestroyed += (_, _) => server.StatusChanged();
         foreach (Document doc in docs) Watch(doc);
         server.StatusChanged();
@@ -74,6 +78,10 @@ sealed partial class AutoCad : IAutoCad
         doc.CommandWillStart += (_, _) =>
         {
             if (!running) server!.Busy(true);
+        };
+        doc.ImpliedSelectionChanged += (_, _) =>
+        {
+            if (doc.IsActive) server!.Selection(SelectionOf(doc));
         };
     }
 
@@ -202,9 +210,11 @@ sealed partial class AutoCad : IAutoCad
             yield return Read(tr, (Db.Entity)tr.GetObject(id, OpenMode.ForRead));
     }
 
-    public IReadOnlyList<string> Selection()
+    public IReadOnlyList<string> Selection() => SelectionOf(Doc());
+
+    static IReadOnlyList<string> SelectionOf(Document doc)
     {
-        var result = Doc().Editor.SelectImplied();
+        var result = doc.Editor.SelectImplied();
         return result.Status == PromptStatus.OK ? result.Value.GetObjectIds().Select(id => id.Handle.ToString()).ToList() : [];
     }
 }
