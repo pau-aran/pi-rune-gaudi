@@ -10,7 +10,19 @@ The server side of [`docs/protocol.md`](../docs/protocol.md): a .NET add-in that
 | `Gaudi.Core.Tests/` | xUnit tests of `Gaudi.Core` against a fake AutoCAD. | No |
 | `Gaudi.AutoCad/` | The add-in: `IExtensionApplication`, and `IAutoCad` on the AutoCAD .NET API. `net8.0-windows`. | Yes, to run |
 
-The seam is `Gaudi.Core/IAutoCad.cs`. `Post` runs work on AutoCAD's main thread; the other members are small primitives (status, tables, entities) that the core calls from that work. Everything protocol-shaped (parsing, checks, counts, errors, events) is in the core, so the tests cover it.
+The seam is `Gaudi.Core/IAutoCad.cs`. `Post` runs work on AutoCAD's main thread; the other members are small primitives (status, tables, entities, selection) that the core calls from that work. Everything protocol-shaped (parsing, checks, filters, paging, counts, sums, errors, events) is in the core, so the tests cover it.
+
+### Where the protocol leaves room
+
+These are this add-in's readings of `docs/protocol.md`; they do not change it.
+
+- All operations act on the current space of the active drawing: model space, or the paper space of the current layout.
+- `insert.name` is the block's own name, also for dynamic blocks. `insert.scale` is the X scale factor.
+- `query.block` matches inserts of that block. `aggregate` by `block` counts inserts only.
+- `mtext.text` is the plain text, without formatting codes. `dimension.text` is the text override (`""` shows the measurement).
+- `dimension.points`: `linear` and `aligned` `[ext1, ext2, dimLine]`; `angular` `[line1Start, line1End, line2Start, line2End, arc]` or `[center, ext1, ext2, arc]`; `radial` `[center, chord]`; `diameter` `[chord, farChord]`. Ordinate and arc-length dimensions are `other`.
+- `aggregate` lengths: lines, polylines, arcs, circles. Areas: closed polylines, circles, hatches.
+- Layer, block and style names compare case-insensitively, as in AutoCAD; so do handles.
 
 ### Threading
 
@@ -51,6 +63,8 @@ $h = @{ Authorization = "Bearer $($a.token)" }
 $u = "http://127.0.0.1:$($a.port)/v1"
 Invoke-RestMethod -Method Post "$u/status" -Headers $h -ContentType application/json -Body '{}'
 Invoke-RestMethod -Method Post "$u/info"   -Headers $h -ContentType application/json -Body '{}' | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post "$u/query"  -Headers $h -ContentType application/json -Body '{"selection": true}' | ConvertTo-Json -Depth 6
+Invoke-RestMethod -Method Post "$u/aggregate" -Headers $h -ContentType application/json -Body '{"groupBy": "layer"}' | ConvertTo-Json -Depth 5
 ```
 
 Expect `ok: true`, the open drawings, and the layers with entity counts. Then start a command (for example `LINE`), leave it waiting for a point, and call `status` again: after 10 s it fails with `busy` (HTTP 409); press Esc and it works again. Close AutoCAD: `addin.json` is gone.
@@ -68,4 +82,5 @@ Unverified, because it needs a real AutoCAD:
 - `busy` while a command waits for input or a modal dialog is open; the `busy` flag in `status` events.
 - `status`: the AutoCAD year from `Application.Version`, `modified` through the COM document's `Saved`, units from `INSUNITS`, layout from `CTAB`.
 - `info`: the tables as read, entity types (dynamic blocks count under their own name), extents from entity bounds.
+- `query` and `aggregate`: each entity type's fields as read from AutoCAD (angles, polyline bulges and areas, attributes, dimension points, `associative` through the `AcDbDimAssoc` reactor, hatch areas); `selection: true` through `Editor.SelectImplied` outside a command; speed on large drawings (every query reads the whole current space).
 - `Terminate` running at AutoCAD exit, so that `addin.json` is deleted.

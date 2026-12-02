@@ -94,3 +94,32 @@ public sealed record Entity
 /// <summary>A body for operations that take no parameters: only <c>{}</c>.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record Empty;
+
+/// <summary>The filters of <c>query</c> and <c>aggregate</c>, combined with AND.</summary>
+public abstract record Filter
+{
+    public string[]? Types { get; init; }
+    public string[]? Layers { get; init; }
+    public string? Block { get; init; }
+    public double[]? Within { get; init; }
+    public string? Text { get; init; }
+    public string[]? Handles { get; init; }
+    public bool Selection { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record QueryBody : Filter
+{
+    public int Offset { get; init; }
+    public int Limit { get; init; } = 100;
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AggregateBody : Filter
+{
+    public string? GroupBy { get; init; }
+}
+
+public sealed record QueryResult(IReadOnlyList<Entity> Entities, int Total, int Offset);
+
+public sealed record Group(string Key, int Count, double Length, double Area);

@@ -9,6 +9,8 @@ public sealed partial class Server
     {
         "status" => await Status(Parse<Empty>(body)),
         "info" => await Info(Parse<Empty>(body)),
+        "query" => await Query(Parse<QueryBody>(body)),
+        "aggregate" => await Aggregate(Parse<AggregateBody>(body)),
         _ => throw new ApiError("not_found", $"unknown operation: {name}"),
     };
 

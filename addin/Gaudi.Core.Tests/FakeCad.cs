@@ -13,6 +13,7 @@ sealed class FakeCad : IAutoCad
     public bool NoDocument;
     public Status StatusResult = new("2026", [new("plano.dwg", @"C:\obra\plano.dwg", true, false)], "mm", "Model", false);
     public List<Entity> Drawing = [];
+    public List<string> Selected = [];
 
     public void Post(Action work, bool command)
     {
@@ -58,5 +59,11 @@ sealed class FakeCad : IAutoCad
     {
         Document();
         return Drawing;
+    }
+
+    public IReadOnlyList<string> Selection()
+    {
+        Document();
+        return Selected;
     }
 }

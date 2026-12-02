@@ -17,4 +17,7 @@ public interface IAutoCad
 
     /// <summary>The entities of the current space of the active drawing.</summary>
     IEnumerable<Entity> Entities();
+
+    /// <summary>Handles of the user's current selection in the active drawing.</summary>
+    IReadOnlyList<string> Selection();
 }

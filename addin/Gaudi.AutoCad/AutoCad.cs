@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.EditorInput;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 using Db = Autodesk.AutoCAD.DatabaseServices;
 
@@ -199,5 +200,11 @@ sealed partial class AutoCad : IAutoCad
         var space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForRead);
         foreach (ObjectId id in space)
             yield return Read(tr, (Db.Entity)tr.GetObject(id, OpenMode.ForRead));
+    }
+
+    public IReadOnlyList<string> Selection()
+    {
+        var result = Doc().Editor.SelectImplied();
+        return result.Status == PromptStatus.OK ? result.Value.GetObjectIds().Select(id => id.Handle.ToString()).ToList() : [];
     }
 }
