@@ -36,4 +36,10 @@ public interface IAutoCad
 
     /// <summary>Undoes the last <paramref name="batches"/> batches of <see cref="Edit"/>, in command context.</summary>
     void Undo(int batches);
+
+    /// <summary>
+    /// Plots one layout to a one-page PDF with <c>DWG To PDF.pc3</c>, overwriting <c>path</c>. Fails with <c>not_found</c>
+    /// for an unknown layout, plot style or paper.
+    /// </summary>
+    void Plot(PlotBody plot);
 }

@@ -105,6 +105,15 @@ sealed class FakeCad : IAutoCad
         Undone.Add(batches);
     }
 
+    public PlotBody? Plotted;
+
+    public void Plot(PlotBody plot)
+    {
+        Document();
+        if (plot.Layout != "A1-Planta") throw new ApiError("not_found", $"layout: no {plot.Layout}");
+        Plotted = plot;
+    }
+
     public bool SnapshotFails;
     public (double[] Window, int Width, int Height)? Snapped;
 

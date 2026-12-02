@@ -189,6 +189,15 @@ public sealed record UndoBody
     public string? Turn { get; init; }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PlotBody
+{
+    public string? Layout { get; init; }
+    public string? PlotStyle { get; init; }
+    public string? Paper { get; init; }
+    public string? Path { get; init; }
+}
+
 public sealed record Change(string Kind, string Handle, string Type, string? Layer, Entity? Before, Entity? After);
 
 /// <summary>The <c>edit</c> result. The images are <c>null</c>, not left out, when AutoCAD could not draw them.</summary>

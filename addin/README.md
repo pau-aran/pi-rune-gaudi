@@ -27,6 +27,7 @@ These are this add-in's readings of `docs/protocol.md`; they do not change it.
 - `snapshot` renders the current space in plan on a black background. Without `window` it shows the extents plus 5 %. The image is `width` pixels wide and at most 4096 high; the image's `window` is the requested one grown about its centre to the image's shape. The `snapshot` event carries `turn: null` when the body has no `turn`.
 - `edit` images: to draw "before" over the same window as "after", the batch first runs dry (applied in a transaction, then aborted) to learn what it touches; then AutoCAD draws before, applies the batch and draws after, 1024 pixels wide. Both are `null` when nothing touched has a box (layer ops) or drawing fails.
 - Images are kept in memory, newest 100; URLs are signed for one hour.
+- `plot` keeps the layout's own plot area, scale and rotation, and overrides the device (`DWG To PDF.pc3`), the plot style and the paper. Without `paper` it keeps the layout's paper when the PDF device has it. `path` must end in `.pdf`; an existing file is overwritten. The plot runs in the foreground; AutoCAD shows the layout while it plots, then goes back.
 - `undo` steps back with `UNDO Back` to the mark each batch set, once per batch. It fails with `invalid` once anything else changed an entity or a layer of the active drawing (the user, including his Ctrl+Z), or after he switched drawings: the agent's batches are then no longer the end of the undo stack. `scope: turn` needs that turn's batches to be the last ones. With `scope: batch`, a `turn` makes sure the last batch is of that turn.
 - Layer, block and style names compare case-insensitively, as in AutoCAD; so do handles.
 
@@ -74,6 +75,9 @@ Invoke-RestMethod -Method Post "$u/aggregate" -Headers $h -ContentType applicati
 $s = Invoke-RestMethod -Method Post "$u/snapshot" -Headers $h -ContentType application/json -Body '{}'
 [IO.File]::WriteAllBytes("$env:TEMP\gaudi.png", [Convert]::FromBase64String($s.result.data)); start "$env:TEMP\gaudi.png"
 start $s.result.image.url   # the same PNG from GET /v1/images/<id>, no header needed
+$l = (Invoke-RestMethod -Method Post "$u/info" -Headers $h -ContentType application/json -Body '{}').result.layouts[1].name
+Invoke-RestMethod -Method Post "$u/plot" -Headers $h -ContentType application/json -Body (@{ layout = $l; plotStyle = 'monochrome.ctb'; path = "$env:TEMP\gaudi.pdf" } | ConvertTo-Json)
+start "$env:TEMP\gaudi.pdf"
 ```
 
 For `show`, take a handle from the `query` output: `-Body '{"handles": ["2F3"]}'` must zoom to and highlight that entity.
@@ -96,6 +100,7 @@ Unverified, because it needs a real AutoCAD:
 - `query` and `aggregate`: each entity type's fields as read from AutoCAD (angles, polyline bulges and areas, attributes, dimension points, `associative` through the `AcDbDimAssoc` reactor, hatch areas); `selection: true` through `Editor.SelectImplied` outside a command; speed on large drawings (every query reads the whole current space).
 - `selection` events from `ImpliedSelectionChanged`, and on switching drawings.
 - `edit`: every op against real geometry; that `ExecuteInCommandContextAsync` lets `Editor.Command("_.UNDO", ...)` run, that the batch is one Ctrl+Z, and that a failed batch leaves no change and no undo mark; deep-clone copies inside the transaction; that the dry run leaves the drawing and the undo stack as they were, and how long it adds to a batch; offset side choice; stretch points; hatch association; attributes on new inserts.
+- `plot`: the whole plot engine path (`PlotInfoValidator`, the publish engine, `BACKGROUNDPLOT` 0, switching layouts for the plot), plotting model space, and the PDF it writes.
 - `undo`: `UNDO Back` from inside `ExecuteInCommandContextAsync`; that it never asks "undo everything?"; that database events catch every user change (and nothing of the user's that leaves the stack intact counts falsely: if zooming or regens fire them, undo fails safe but needlessly).
 - `show`: highlight and unhighlight from outside a command, the zoom maths for twisted or non-plan views.
 - `snapshot`: the whole off-screen path (`KernelDescriptor`, `CreateAutoCADOffScreenDevice`, `View.GetSnapshot`): that it renders at all, line weights, colours, and that paper space renders; drawing inside command context, for the `edit` images.
