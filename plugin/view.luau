@@ -1,17 +1,31 @@
 --!strict
 -- The Gaudi tab (`mock/index.html`, `panelHTML`): sections one under another, each a quiet
 -- heading over its content, split by hairlines. Conexión shows the link to AutoCAD and the
--- active drawing, or how to connect while there is none.
+-- active drawing, or how to connect while there is none; Cambios de este turno, the agent's
+-- batches of the session's latest turn, each with AutoCAD's before and after images.
 
 local ui = require("@opencode/ui")
 local machine = require("./machine")
+local turns = require("./turns")
 
 local view = {}
 
 export type Env = {
     I18n: I18nService,
     conn: machine.State,
+    -- The pane's width, for the images' height.
+    width: number,
+    -- The session's latest turn, its batches, and the image each batch shows (`before` or `after`).
+    turn: string?,
+    batches: { turns.Batch },
+    sides: { [number]: string },
+    -- The decoded images, by URL.
+    pictures: { [string]: ImageId },
+    undoing: boolean,
     search: () -> (),
+    show: (handles: { string }) -> (),
+    undo: () -> (),
+    side: (batch: number, side: string) -> (),
 }
 
 local HEADING = table.freeze({ size = 13, lineHeight = 19.5, color = "text-weak" } :: UiTextProps)
@@ -39,9 +53,20 @@ local DOT: { [string]: Color } = {
     disconnected = "text-weaker",
 }
 
-local function section(key: string, title: string, children: { UiNode }): UiNode
+local CARD = table.freeze(
+    { w = "full", px = 10, py = 8, gap = 2, radius = 8, fill = "surface-1", border = "border-weak" } :: UiBoxProps
+)
+local HANDLE = table.freeze(
+    { size = 11.5, lineHeight = 19.5, mono = true, color = "text-interactive", noWrap = true } :: UiTextProps
+)
+
+local function section(key: string, title: string, children: { UiNode }, count: number?): UiNode
+    local head = { ui.text(title, HEADING) }
+    if count then
+        table.insert(head, ui.badge({ text = tostring(count) }))
+    end
     return ui.col({ key = key, w = "full", py = 14, gap = 10 }, {
-        ui.text(title, HEADING),
+        ui.row({ w = "full", gap = 6, align = "center" }, head),
         ui.col({ w = "full", gap = 10 }, children),
     })
 end
@@ -144,8 +169,146 @@ local function connection(v: View, env: Env): { UiNode }
     }
 end
 
+-- One change: its entity type and handle, its layer and what happened, and Mostrar en AutoCAD
+-- unless it was deleted. A dimension also shows its measurement before and after.
+local function change(v: View, env: Env, c: turns.Change): UiNode
+    local I18n = env.I18n
+    local what = I18n:T(`kind.{c.kind}`)
+    if c.type == "dimension" and c.before and c.after and c.before.measurement ~= c.after.measurement then
+        what = `{I18n:Number(c.before.measurement)} → {I18n:Number(c.after.measurement)}`
+    end
+    local lines = {
+        ui.row({ w = "full", gap = 8 }, {
+            ui.text(I18n:T(`type.{c.type}`), {
+                size = 13,
+                lineHeight = 19.5,
+                weight = "medium",
+                color = "text-strong",
+                grow = 1,
+                truncate = true,
+                minW = 0,
+            }),
+            ui.text(c.handle, HANDLE),
+        }),
+        ui.text(`{c.layer} · {what}`, QUIET),
+    }
+    if c.kind ~= "deleted" then
+        table.insert(
+            lines,
+            ui.row({ w = "full", justify = "end" }, {
+                ui.button({
+                    text = I18n:T("action.show"),
+                    variant = "ghost",
+                    size = "small",
+                    onPress = v:Handler(function()
+                        env.show({ c.handle })
+                    end),
+                }),
+            })
+        )
+    end
+    return ui.col(CARD, { key = `change-{c.handle}` }, lines)
+end
+
+-- One batch: its number and label, Antes / Después over AutoCAD's image (a press shows the batch in
+-- AutoCAD), and its changes.
+local function batch(v: View, env: Env, b: turns.Batch): UiNode
+    local I18n = env.I18n
+    local side = env.sides[b.batch] or "after"
+    local handles: { string } = {}
+    for _, c in b.changes do
+        if c.kind ~= "deleted" then
+            table.insert(handles, c.handle)
+        end
+    end
+    local rows: { UiNode } = {}
+    local head = {
+        ui.text(
+            I18n:T("batch", { batch = b.batch, label = b.label }),
+            { size = 13, lineHeight = 19.5, color = "text-base", grow = 1, minW = 0, truncate = true }
+        ),
+    }
+    if b.before or b.after then
+        for _, s in { "before", "after" } do
+            table.insert(
+                head,
+                ui.button({
+                    text = I18n:T(`side.{s}`),
+                    size = "small",
+                    variant = if side == s then "neutral" else "ghost",
+                    onPress = v:Handler(function()
+                        env.side(b.batch, s)
+                    end),
+                })
+            )
+        end
+    end
+    table.insert(rows, ui.row({ w = "full", gap = 6, align = "center" }, head))
+    local image: turns.Image? = if side == "before" then b.before else b.after
+    if image then
+        local w = env.width - 28
+        local h = math.min(260, math.floor(w * image.height / image.width))
+        table.insert(
+            rows,
+            ui.box({
+                key = `image-{b.batch}-{side}`,
+                role = "button",
+                label = I18n:T("action.show"),
+                w = w,
+                h = h,
+                radius = 8,
+                clip = true,
+                border = "border-weak",
+                onPress = v:Handler(function()
+                    env.show(handles)
+                end),
+            }, {
+                ui.image({ image = env.pictures[image.url], w = w, h = h, fit = "contain", placeholder = "surface-1" }),
+            })
+        )
+    end
+    for _, c in b.changes do
+        table.insert(rows, change(v, env, c))
+    end
+    return ui.col({ key = `batch-{b.batch}`, w = "full", gap = 6 }, rows)
+end
+
+local function changes(v: View, env: Env): UiNode
+    local I18n = env.I18n
+    local rows: { UiNode } = {}
+    local count = 0
+    for _, b in env.batches do
+        if not b.undone then
+            count += #b.changes
+            table.insert(rows, batch(v, env, b))
+        end
+    end
+    if #env.batches == 0 then
+        table.insert(rows, ui.text(I18n:T("changes.none"), QUIET))
+    elseif #rows == 0 then
+        table.insert(rows, ui.text(I18n:T("changes.undone"), QUIET))
+    else
+        table.insert(
+            rows,
+            ui.button({
+                key = "gaudi-undo",
+                text = I18n:T("action.undo"),
+                w = "full",
+                loading = env.undoing,
+                onPress = v:Handler(env.undo),
+            })
+        )
+    end
+    return section("gaudi-changes", I18n:T("section.changes"), rows, if count > 0 then count else nil)
+end
+
 function view.panel(v: View, env: Env): UiNode
-    return ui.col({ key = "gaudi", w = "full", h = "full", scrollY = true, px = 14, pb = 16 }, connection(v, env))
+    local rows = connection(v, env)
+    if env.conn.kind == "connected" and env.turn then
+        table.insert(rows, ui.divider())
+        table.insert(rows, changes(v, env))
+    end
+    return ui.col({ key = "gaudi", w = "full", h = "full", scrollY = true, px = 14, pb = 16 }, rows)
 end
 
 return view
