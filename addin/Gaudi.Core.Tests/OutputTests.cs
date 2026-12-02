@@ -22,4 +22,36 @@ public class OutputTests : Harness
     {
         Assert.Equal(message, await Fails("plot", body, code, code == "invalid" ? 400 : 404));
     }
+
+    [Fact]
+    public async Task Save_in_place_runs_as_a_command_and_reports_the_status()
+    {
+        Cad.StatusResult = Cad.StatusResult with { Documents = [Cad.StatusResult.Documents[0] with { Modified = true }] };
+        using var socket = await Events();
+        Assert.True((await Receive(socket)).GetProperty("documents")[0].GetProperty("modified").GetBoolean());
+
+        var posts = Cad.Posted.Count;
+        Assert.Equal(@"C:\obra\plano.dwg", (await Ok("save")).GetProperty("path").GetString());
+        Assert.True(Cad.Posted[posts]); // then a status read follows
+        Assert.Equal((null, null), Cad.Saved);
+        Assert.False((await Receive(socket)).GetProperty("documents")[0].GetProperty("modified").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Save_writes_a_copy()
+    {
+        Assert.Equal(@"C:\obra\copia.dxf", (await Ok("save", """{"copyTo": "C:\\obra\\copia.dxf", "format": "dxf"}""")).GetProperty("path").GetString());
+        Assert.Equal((@"C:\obra\copia.dxf", "dxf"), Cad.Saved);
+    }
+
+    [Theory]
+    [InlineData("""{"copyTo": "x.dwg"}""", "format: required")]
+    [InlineData("""{"copyTo": "x.dwg", "format": "pdf"}""", "format: expected one of dwg, dxf")]
+    [InlineData("""{"copyTo": "x.dwg", "format": "dxf"}""", "copyTo: expected a .dxf file")]
+    [InlineData("""{"format": "dwg"}""", "format: only with copyTo")]
+    public async Task Save_rejects_mismatched_copies(string body, string message)
+    {
+        Assert.Equal(message, await Fails("save", body, "invalid", 400));
+        Assert.Null(Cad.Saved);
+    }
 }

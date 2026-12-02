@@ -42,4 +42,10 @@ public interface IAutoCad
     /// for an unknown layout, plot style or paper.
     /// </summary>
     void Plot(PlotBody plot);
+
+    /// <summary>
+    /// Saves the drawing in place (in command context), or writes a copy to <paramref name="copyTo"/> in
+    /// <paramref name="format"/> without renaming the open drawing. Returns the path written.
+    /// </summary>
+    string Save(string? copyTo, string? format);
 }

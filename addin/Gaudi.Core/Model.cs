@@ -198,6 +198,13 @@ public sealed record PlotBody
     public string? Path { get; init; }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveBody
+{
+    public string? CopyTo { get; init; }
+    public string? Format { get; init; }
+}
+
 public sealed record Change(string Kind, string Handle, string Type, string? Layer, Entity? Before, Entity? After);
 
 /// <summary>The <c>edit</c> result. The images are <c>null</c>, not left out, when AutoCAD could not draw them.</summary>

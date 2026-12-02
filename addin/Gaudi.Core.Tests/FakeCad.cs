@@ -114,6 +114,16 @@ sealed class FakeCad : IAutoCad
         Plotted = plot;
     }
 
+    public (string? CopyTo, string? Format)? Saved;
+
+    public string Save(string? copyTo, string? format)
+    {
+        Document();
+        Saved = (copyTo, format);
+        StatusResult = StatusResult with { Documents = [StatusResult.Documents[0] with { Modified = false }] };
+        return copyTo ?? StatusResult.Documents[0].Path!;
+    }
+
     public bool SnapshotFails;
     public (double[] Window, int Width, int Height)? Snapped;
 

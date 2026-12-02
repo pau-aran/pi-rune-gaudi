@@ -7,7 +7,7 @@ using Db = Autodesk.AutoCAD.DatabaseServices;
 
 namespace Gaudi.AutoCad;
 
-/// <summary><c>plot</c>.</summary>
+/// <summary><c>plot</c> and <c>save</c>.</summary>
 sealed partial class AutoCad
 {
     const string PdfDevice = "DWG To PDF.pc3";
@@ -51,6 +51,31 @@ sealed partial class AutoCad
             AcApp.SetSystemVariable("BACKGROUNDPLOT", background);
             layouts.CurrentLayout = current;
         }
+    }
+
+    /// <summary>
+    /// In place through QSAVE, which also clears the drawing's modified state. Copies never rename the open drawing:
+    /// DXF through <c>DxfOut</c>, DWG through a whole-drawing <c>Wblock</c>, which leaves out unused named objects.
+    /// </summary>
+    public string Save(string? copyTo, string? format)
+    {
+        var doc = Doc();
+        var db = doc.Database;
+        if (copyTo == null)
+        {
+            if (!doc.IsNamedDrawing) throw ApiError.Invalid("copyTo", "the drawing was never saved: give copyTo");
+            if (doc.IsReadOnly) throw ApiError.Invalid("copyTo", "the drawing is read-only: give copyTo");
+            doc.Editor.Command("_.QSAVE");
+            return doc.Name;
+        }
+        if (format == "dxf")
+            db.DxfOut(copyTo, 16, DwgVersion.Current);
+        else
+        {
+            using var copy = db.Wblock();
+            copy.SaveAs(copyTo, DwgVersion.Current);
+        }
+        return copyTo;
     }
 
     static PlotSettings PdfSettings(Db.Layout layout, PlotBody p)

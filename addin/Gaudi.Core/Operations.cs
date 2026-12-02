@@ -16,6 +16,7 @@ public sealed partial class Server
         "edit" => await Edit(Parse<EditBody>(body)),
         "undo" => await Undo(Parse<UndoBody>(body)),
         "plot" => await Plot(Parse<PlotBody>(body)),
+        "save" => await Save(Parse<SaveBody>(body)),
         _ => throw new ApiError("not_found", $"unknown operation: {name}"),
     };
 
