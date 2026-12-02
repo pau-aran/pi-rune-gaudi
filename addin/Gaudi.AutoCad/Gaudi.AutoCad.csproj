@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>Gaudi.AutoCad</RootNamespace>
+    <Nullable>enable</Nullable>
+    <!-- Implicit usings would bring System.Windows.Forms.Application, which clashes with AutoCAD's. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- The build output is the ApplicationPlugins bundle: bin/Gaudi.bundle/{PackageContents.xml,Contents/}. -->
+    <OutputPath>..\bin\Gaudi.bundle\Contents\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Reference assemblies only: AutoCAD provides the real ones at run time. -->
+    <PackageReference Include="AutoCAD.NET" Version="25.0.1" ExcludeAssets="runtime" PrivateAssets="all" />
+    <ProjectReference Include="..\Gaudi.Core\Gaudi.Core.csproj" />
+  </ItemGroup>
+
+  <Target Name="CopyPackageContents" AfterTargets="Build">
+    <Copy SourceFiles="PackageContents.xml" DestinationFolder="$(OutDir).." SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

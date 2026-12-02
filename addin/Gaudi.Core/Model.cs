@@ -1,0 +1,96 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Gaudi;
+
+/// <summary>A failure with a protocol error code (docs/protocol.md).</summary>
+public sealed class ApiError(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+
+    public int Http => Code switch
+    {
+        "unauthorized" => 401,
+        "invalid" => 400,
+        "not_found" => 404,
+        "no_document" or "busy" => 409,
+        _ => 500,
+    };
+
+    public static ApiError Invalid(string field, string message) => new("invalid", $"{field}: {message}");
+}
+
+public static class Json
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+}
+
+public sealed record Status(string Autocad, IReadOnlyList<DocumentInfo> Documents, string? Units, string? Layout, bool Busy);
+
+public sealed record DocumentInfo(string Name, string? Path, bool Active, bool Modified);
+
+public sealed record Info(
+    IReadOnlyList<Layer> Layers,
+    IReadOnlyList<Block> Blocks,
+    IReadOnlyList<Layout> Layouts,
+    IReadOnlyList<string> TextStyles,
+    IReadOnlyList<string> DimStyles,
+    double[]? Extents);
+
+public sealed record Layer(string Name, int Color, string Linetype, bool On, bool Frozen, bool Locked, int Count);
+
+public sealed record Block(string Name, int Count);
+
+public sealed record Layout(string Name, string Paper, string PlotStyle);
+
+/// <summary>An entity as in docs/protocol.md; fields that do not apply to <see cref="Type"/> stay null.</summary>
+public sealed record Entity
+{
+    public string? Handle { get; init; }
+    public string Type { get; init; } = "";
+    public string? Layer { get; init; }
+    public int? Color { get; init; }
+    public string? Linetype { get; init; }
+    public double[]? Bbox { get; init; }
+
+    public double[]? Start { get; init; }
+    public double[]? End { get; init; }
+    public double? Length { get; init; }
+
+    public double[][]? Points { get; init; }
+    public double[]? Bulges { get; init; }
+    public bool? Closed { get; init; }
+    public double? Area { get; init; }
+
+    public double[]? Center { get; init; }
+    public double? Radius { get; init; }
+    public double? StartAngle { get; init; }
+    public double? EndAngle { get; init; }
+
+    public double[]? Position { get; init; }
+    public string? Text { get; init; }
+    public double? Height { get; init; }
+    public double? Rotation { get; init; }
+    public string? Style { get; init; }
+
+    public string? Name { get; init; }
+    public double? Scale { get; init; }
+    public Dictionary<string, string>? Attributes { get; init; }
+
+    public string? Kind { get; init; }
+    public double? Measurement { get; init; }
+    public bool? Associative { get; init; }
+
+    public string? Pattern { get; init; }
+    public string[]? Boundary { get; init; }
+
+    public string? ClassName { get; init; }
+}
+
+/// <summary>A body for operations that take no parameters: only <c>{}</c>.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record Empty;
