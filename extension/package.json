@@ -1,0 +1,29 @@
+{
+  "name": "pi-rune-gaudi",
+  "version": "0.1.0",
+  "description": "Gaudi Pi package for live AutoCAD reading, editing, and plotting",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./extensions/gaudi/index.ts"]
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "fake-addin": "bun run fake-addin/server.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@types/bun": "^1.4.5",
+    "typebox": "^1.3.27",
+    "typescript": "5"
+  }
+}

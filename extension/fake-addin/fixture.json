@@ -1,0 +1,354 @@
+{
+  "autocad": "2026",
+  "units": "mm",
+  "layout": "Model",
+  "document": {
+    "name": "vivienda-tipo.dwg",
+    "path": "C:\\Proyectos\\Vivienda\\vivienda-tipo.dwg",
+    "active": true,
+    "modified": false
+  },
+  "layers": [
+    { "name": "0", "color": 7, "linetype": "Continuous", "on": true, "frozen": false, "locked": false },
+    { "name": "MUROS", "color": 7, "linetype": "Continuous", "on": true, "frozen": false, "locked": false },
+    { "name": "TABIQUES", "color": 3, "linetype": "Continuous", "on": true, "frozen": false, "locked": false },
+    { "name": "CARPINTERIA", "color": 4, "linetype": "Continuous", "on": true, "frozen": false, "locked": false },
+    { "name": "COTAS", "color": 1, "linetype": "Continuous", "on": true, "frozen": false, "locked": false },
+    { "name": "TEXTOS", "color": 2, "linetype": "Continuous", "on": true, "frozen": false, "locked": false },
+    { "name": "MOBILIARIO", "color": 8, "linetype": "Continuous", "on": true, "frozen": false, "locked": false },
+    { "name": "ZONAS", "color": 6, "linetype": "Dashed", "on": true, "frozen": false, "locked": false },
+    { "name": "SOMBRAS", "color": 9, "linetype": "Continuous", "on": true, "frozen": false, "locked": false },
+    { "name": "CAJETIN", "color": 7, "linetype": "Continuous", "on": true, "frozen": false, "locked": false }
+  ],
+  "layouts": [
+    { "name": "Model", "paper": "", "plotStyle": "" },
+    { "name": "A1-Planta", "paper": "ISO_A1_(841.00_x_594.00_MM)", "plotStyle": "monocromo.ctb" },
+    { "name": "A3-Planta", "paper": "ISO_A3_(420.00_x_297.00_MM)", "plotStyle": "monocromo.ctb" }
+  ],
+  "textStyles": ["Standard", "ARIAL_25", "ROTULO"],
+  "dimStyles": ["ISO-25", "COTA_1_50"],
+  "entities": [
+    {
+      "handle": "100",
+      "type": "polyline",
+      "layer": "MUROS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "points": [[0, 0], [9000, 0], [9000, 6800], [0, 6800]],
+      "closed": true
+    },
+    {
+      "handle": "101",
+      "type": "polyline",
+      "layer": "MUROS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "points": [[300, 300], [8700, 300], [8700, 6500], [300, 6500]],
+      "closed": true
+    },
+    {
+      "handle": "102",
+      "type": "line",
+      "layer": "TABIQUES",
+      "color": 256,
+      "linetype": "ByLayer",
+      "start": [4500, 300],
+      "end": [4500, 2500]
+    },
+    {
+      "handle": "103",
+      "type": "line",
+      "layer": "TABIQUES",
+      "color": 256,
+      "linetype": "ByLayer",
+      "start": [4500, 3500],
+      "end": [4500, 6500]
+    },
+    {
+      "handle": "104",
+      "type": "line",
+      "layer": "TABIQUES",
+      "color": 256,
+      "linetype": "ByLayer",
+      "start": [4500, 2500],
+      "end": [8700, 2500]
+    },
+    {
+      "handle": "105",
+      "type": "line",
+      "layer": "TABIQUES",
+      "color": 256,
+      "linetype": "ByLayer",
+      "start": [4500, 3500],
+      "end": [8700, 3500]
+    },
+    {
+      "handle": "106",
+      "type": "line",
+      "layer": "TABIQUES",
+      "color": 256,
+      "linetype": "ByLayer",
+      "start": [6100, 3500],
+      "end": [6100, 6500]
+    },
+    {
+      "handle": "107",
+      "type": "insert",
+      "layer": "CARPINTERIA",
+      "color": 256,
+      "linetype": "ByLayer",
+      "name": "PUERTA_90",
+      "position": [8700, 2600],
+      "rotation": 90,
+      "scale": 1,
+      "attributes": { "MARCA": "P-01", "ANCHO": "900", "TIPO": "Entrada" }
+    },
+    {
+      "handle": "108",
+      "type": "insert",
+      "layer": "CARPINTERIA",
+      "color": 256,
+      "linetype": "ByLayer",
+      "name": "PUERTA_80",
+      "position": [5200, 2500],
+      "rotation": 0,
+      "scale": 1,
+      "attributes": { "MARCA": "P-02", "ANCHO": "800", "ESTANCIA": "Cocina" }
+    },
+    {
+      "handle": "109",
+      "type": "insert",
+      "layer": "CARPINTERIA",
+      "color": 256,
+      "linetype": "ByLayer",
+      "name": "PUERTA_80",
+      "position": [5000, 3500],
+      "rotation": 0,
+      "scale": 1,
+      "attributes": { "MARCA": "P-03", "ANCHO": "800", "ESTANCIA": "Baño" }
+    },
+    {
+      "handle": "10A",
+      "type": "insert",
+      "layer": "CARPINTERIA",
+      "color": 256,
+      "linetype": "ByLayer",
+      "name": "PUERTA_80",
+      "position": [6800, 3500],
+      "rotation": 0,
+      "scale": 1,
+      "attributes": { "MARCA": "P-04", "ANCHO": "800", "ESTANCIA": "Dormitorio" }
+    },
+    {
+      "handle": "10B",
+      "type": "insert",
+      "layer": "CARPINTERIA",
+      "color": 256,
+      "linetype": "ByLayer",
+      "name": "VENTANA_150",
+      "position": [1600, 0],
+      "rotation": 0,
+      "scale": 1,
+      "attributes": { "MARCA": "V-01", "ANCHO": "1500" }
+    },
+    {
+      "handle": "10C",
+      "type": "insert",
+      "layer": "CARPINTERIA",
+      "color": 256,
+      "linetype": "ByLayer",
+      "name": "VENTANA_120",
+      "position": [6800, 6800],
+      "rotation": 0,
+      "scale": 1,
+      "attributes": { "MARCA": "V-02", "ANCHO": "1200" }
+    },
+    {
+      "handle": "10D",
+      "type": "arc",
+      "layer": "CARPINTERIA",
+      "color": 256,
+      "linetype": "ByLayer",
+      "center": [5200, 2500],
+      "radius": 800,
+      "startAngle": 270,
+      "endAngle": 360
+    },
+    {
+      "handle": "10E",
+      "type": "polyline",
+      "layer": "ZONAS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "points": [[300, 300], [4500, 300], [4500, 6500], [300, 6500]],
+      "closed": true
+    },
+    {
+      "handle": "10F",
+      "type": "polyline",
+      "layer": "ZONAS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "points": [[4500, 300], [8700, 300], [8700, 2500], [4500, 2500]],
+      "closed": true
+    },
+    {
+      "handle": "110",
+      "type": "polyline",
+      "layer": "ZONAS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "points": [[4500, 2500], [8700, 2500], [8700, 3500], [4500, 3500]],
+      "closed": true
+    },
+    {
+      "handle": "111",
+      "type": "polyline",
+      "layer": "ZONAS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "points": [[4500, 3500], [6100, 3500], [6100, 6500], [4500, 6500]],
+      "closed": true
+    },
+    {
+      "handle": "112",
+      "type": "polyline",
+      "layer": "ZONAS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "points": [[6100, 3500], [8700, 3500], [8700, 6500], [6100, 6500]],
+      "closed": true
+    },
+    {
+      "handle": "113",
+      "type": "text",
+      "layer": "TEXTOS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "position": [2000, 3400],
+      "text": "SALÓN-COMEDOR 26,04 m²",
+      "height": 200,
+      "rotation": 0,
+      "style": "ARIAL_25"
+    },
+    {
+      "handle": "114",
+      "type": "text",
+      "layer": "TEXTOS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "position": [6200, 1400],
+      "text": "COCINA 9,24 m²",
+      "height": 200,
+      "rotation": 0,
+      "style": "ARIAL_25"
+    },
+    {
+      "handle": "115",
+      "type": "text",
+      "layer": "TEXTOS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "position": [6200, 3000],
+      "text": "PASILLO 4,20 m²",
+      "height": 180,
+      "rotation": 0,
+      "style": "ARIAL_25"
+    },
+    {
+      "handle": "116",
+      "type": "text",
+      "layer": "TEXTOS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "position": [4900, 5000],
+      "text": "BAÑO 4,80 m²",
+      "height": 180,
+      "rotation": 0,
+      "style": "ARIAL_25"
+    },
+    {
+      "handle": "117",
+      "type": "mtext",
+      "layer": "TEXTOS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "position": [7000, 5000],
+      "text": "DORMITORIO\n7,80 m²",
+      "height": 200,
+      "rotation": 0,
+      "style": "ARIAL_25"
+    },
+    {
+      "handle": "118",
+      "type": "dimension",
+      "layer": "COTAS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "kind": "linear",
+      "points": [[0, 0], [9000, 0], [4500, -500]],
+      "measurement": 9000,
+      "text": "9000",
+      "style": "COTA_1_50",
+      "associative": true
+    },
+    {
+      "handle": "119",
+      "type": "dimension",
+      "layer": "COTAS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "kind": "linear",
+      "points": [[0, 0], [0, 6800], [-500, 3400]],
+      "measurement": 6800,
+      "text": "6800",
+      "style": "COTA_1_50",
+      "associative": true
+    },
+    {
+      "handle": "11A",
+      "type": "circle",
+      "layer": "MOBILIARIO",
+      "color": 256,
+      "linetype": "ByLayer",
+      "center": [2400, 4800],
+      "radius": 550
+    },
+    {
+      "handle": "11B",
+      "type": "hatch",
+      "layer": "SOMBRAS",
+      "color": 256,
+      "linetype": "ByLayer",
+      "pattern": "ANSI31",
+      "area": 4800000,
+      "bbox": [4500, 3500, 6100, 6500]
+    },
+    {
+      "handle": "11C",
+      "type": "insert",
+      "layer": "CAJETIN",
+      "color": 256,
+      "linetype": "ByLayer",
+      "name": "CAJETIN_A1",
+      "position": [9600, 0],
+      "rotation": 0,
+      "scale": 1,
+      "attributes": {
+        "PROYECTO": "Reforma Vivienda C/ Mayor 14",
+        "PLANO": "01 - Planta de Distribución",
+        "ESCALA": "1:50",
+        "AUTOR": "Estudio Gaudi"
+      }
+    },
+    {
+      "handle": "11D",
+      "type": "other",
+      "layer": "MOBILIARIO",
+      "color": 256,
+      "linetype": "ByLayer",
+      "className": "AcDbSpline",
+      "bbox": [800, 1200, 2200, 2000]
+    }
+  ]
+}
