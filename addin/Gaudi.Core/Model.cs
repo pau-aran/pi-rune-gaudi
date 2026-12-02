@@ -120,6 +120,21 @@ public sealed record AggregateBody : Filter
     public string? GroupBy { get; init; }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ShowBody
+{
+    public string[]? Handles { get; init; }
+    public bool Zoom { get; init; } = true;
+    public bool Highlight { get; init; } = true;
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SnapshotBody
+{
+    public double[]? Window { get; init; }
+    public int Width { get; init; } = 1024;
+}
+
 public sealed record QueryResult(IReadOnlyList<Entity> Entities, int Total, int Offset);
 
 public sealed record Group(string Key, int Count, double Length, double Area);

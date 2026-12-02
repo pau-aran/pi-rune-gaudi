@@ -66,4 +66,23 @@ sealed class FakeCad : IAutoCad
         Document();
         return Selected;
     }
+
+    public (IReadOnlyList<string> Handles, bool Zoom, bool Highlight)? Shown;
+
+    public void Show(IReadOnlyList<string> handles, bool zoom, bool highlight)
+    {
+        Document();
+        var unknown = handles.FirstOrDefault(h => !Drawing.Any(e => e.Handle == h));
+        if (unknown != null) throw new ApiError("not_found", $"no entity {unknown}");
+        Shown = (handles, zoom, highlight);
+    }
+
+    public (double[] Window, int Width, int Height)? Snapped;
+
+    public byte[] Snapshot(double[] window, int width, int height)
+    {
+        Document();
+        Snapped = (window, width, height);
+        return [0x89, 0x50, 0x4E, 0x47];
+    }
 }

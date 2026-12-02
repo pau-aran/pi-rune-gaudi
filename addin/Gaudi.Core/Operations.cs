@@ -11,6 +11,8 @@ public sealed partial class Server
         "info" => await Info(Parse<Empty>(body)),
         "query" => await Query(Parse<QueryBody>(body)),
         "aggregate" => await Aggregate(Parse<AggregateBody>(body)),
+        "show" => await Show(Parse<ShowBody>(body)),
+        "snapshot" => await Snapshot(Parse<SnapshotBody>(body)),
         _ => throw new ApiError("not_found", $"unknown operation: {name}"),
     };
 

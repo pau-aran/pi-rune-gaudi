@@ -22,6 +22,8 @@ These are this add-in's readings of `docs/protocol.md`; they do not change it.
 - `mtext.text` is the plain text, without formatting codes. `dimension.text` is the text override (`""` shows the measurement).
 - `dimension.points`: `linear` and `aligned` `[ext1, ext2, dimLine]`; `angular` `[line1Start, line1End, line2Start, line2End, arc]` or `[center, ext1, ext2, arc]`; `radial` `[center, chord]`; `diameter` `[chord, farChord]`. Ordinate and arc-length dimensions are `other`.
 - `aggregate` lengths: lines, polylines, arcs, circles. Areas: closed polylines, circles, hatches.
+- `show` and `zoom`/`highlight` default to `true`. A highlight stays until the next `show` (or a regen). Handles outside the current space are `not_found`.
+- `snapshot` renders the current space in plan on a black background. Without `window` it shows the extents plus 5 %. The image is `width` pixels wide and at most 4096 high; the returned `window` is the requested one grown about its centre to the image's shape.
 - Layer, block and style names compare case-insensitively, as in AutoCAD; so do handles.
 
 ### Threading
@@ -65,7 +67,11 @@ Invoke-RestMethod -Method Post "$u/status" -Headers $h -ContentType application/
 Invoke-RestMethod -Method Post "$u/info"   -Headers $h -ContentType application/json -Body '{}' | ConvertTo-Json -Depth 5
 Invoke-RestMethod -Method Post "$u/query"  -Headers $h -ContentType application/json -Body '{"selection": true}' | ConvertTo-Json -Depth 6
 Invoke-RestMethod -Method Post "$u/aggregate" -Headers $h -ContentType application/json -Body '{"groupBy": "layer"}' | ConvertTo-Json -Depth 5
+$s = Invoke-RestMethod -Method Post "$u/snapshot" -Headers $h -ContentType application/json -Body '{}'
+[IO.File]::WriteAllBytes("$env:TEMP\gaudi.png", [Convert]::FromBase64String($s.result.data)); start "$env:TEMP\gaudi.png"
 ```
+
+For `show`, take a handle from the `query` output: `-Body '{"handles": ["2F3"]}'` must zoom to and highlight that entity.
 
 Expect `ok: true`, the open drawings, and the layers with entity counts. Then start a command (for example `LINE`), leave it waiting for a point, and call `status` again: after 10 s it fails with `busy` (HTTP 409); press Esc and it works again. Close AutoCAD: `addin.json` is gone.
 
@@ -83,4 +89,6 @@ Unverified, because it needs a real AutoCAD:
 - `status`: the AutoCAD year from `Application.Version`, `modified` through the COM document's `Saved`, units from `INSUNITS`, layout from `CTAB`.
 - `info`: the tables as read, entity types (dynamic blocks count under their own name), extents from entity bounds.
 - `query` and `aggregate`: each entity type's fields as read from AutoCAD (angles, polyline bulges and areas, attributes, dimension points, `associative` through the `AcDbDimAssoc` reactor, hatch areas); `selection: true` through `Editor.SelectImplied` outside a command; speed on large drawings (every query reads the whole current space).
+- `show`: highlight and unhighlight from outside a command, the zoom maths for twisted or non-plan views.
+- `snapshot`: the whole off-screen path (`KernelDescriptor`, `CreateAutoCADOffScreenDevice`, `View.GetSnapshot`): that it renders at all, line weights, colours, and that paper space renders.
 - `Terminate` running at AutoCAD exit, so that `addin.json` is deleted.

@@ -20,4 +20,10 @@ public interface IAutoCad
 
     /// <summary>Handles of the user's current selection in the active drawing.</summary>
     IReadOnlyList<string> Selection();
+
+    /// <summary>Highlights the entities, in place of the last ones, and zooms to them. Fails with <c>not_found</c> naming the unknown handle.</summary>
+    void Show(IReadOnlyList<string> handles, bool zoom, bool highlight);
+
+    /// <summary>A PNG image, <paramref name="width"/> by <paramref name="height"/> pixels, of <paramref name="window"/>, which has the same aspect ratio.</summary>
+    byte[] Snapshot(double[] window, int width, int height);
 }

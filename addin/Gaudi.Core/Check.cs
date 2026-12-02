@@ -8,6 +8,14 @@ static class Check
     public static T Required<T>(T? value, string field) where T : class =>
         value ?? throw ApiError.Invalid(field, "required");
 
+    /// <summary>Handles are hex strings, as AutoCAD prints them.</summary>
+    public static void Handles(string[]? handles, string field)
+    {
+        for (var i = 0; i < handles?.Length; i++)
+            if (handles[i].Length is 0 or > 16 || !handles[i].All(char.IsAsciiHexDigit))
+                throw ApiError.Invalid($"{field}[{i}]", "expected a hex handle");
+    }
+
     public static void Point(double[]? p, string field)
     {
         if (p != null && p.Length != 2) throw ApiError.Invalid(field, "expected [x, y]");
@@ -28,5 +36,6 @@ static class Check
     {
         foreach (var type in f.Types ?? []) OneOf(type, "types", EntityTypes);
         Box(f.Within, "within");
+        Handles(f.Handles, "handles");
     }
 }
