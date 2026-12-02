@@ -1,11 +1,14 @@
 import type { ServerWebSocket } from "bun";
 import type {
   AggregateRequest,
+  CommandRequest,
+  EditRequest,
   ProtocolErrorCode,
   ProtocolEvent,
   QueryRequest,
   ShowRequest,
   SnapshotRequest,
+  UndoRequest,
 } from "../extensions/gaudi/protocol.ts";
 import { FakeDrawing, FakeOpError, type DrawingSeed } from "./drawing.ts";
 
@@ -82,7 +85,7 @@ export function createFakeAddinServer(options: FakeAddinOptions = {}): FakeAddin
       }
 
       const operation = url.pathname.slice("/v1/".length);
-      return handleOperation(req, operation, drawing);
+      return handleOperation(req, operation, drawing, broadcast);
     },
     websocket: {
       open(ws) {
@@ -125,7 +128,12 @@ export function createFakeAddinServer(options: FakeAddinOptions = {}): FakeAddin
   };
 }
 
-async function handleOperation(req: Request, operation: string, drawing: FakeDrawing): Promise<Response> {
+async function handleOperation(
+  req: Request,
+  operation: string,
+  drawing: FakeDrawing,
+  broadcast: (event: ProtocolEvent) => void,
+): Promise<Response> {
   let body: unknown;
   try {
     body = await req.json();
@@ -159,6 +167,25 @@ async function handleOperation(req: Request, operation: string, drawing: FakeDra
         return okResponse(drawing.show(body as ShowRequest));
       case "snapshot":
         return okResponse(drawing.snapshot(body as SnapshotRequest));
+      case "edit": {
+        const editReq = body as EditRequest;
+        const result = drawing.edit(editReq);
+        broadcast({
+          type: "changes",
+          turn: editReq.turn,
+          batch: result.batch,
+          label: editReq.label,
+          changes: result.changes,
+        });
+        return okResponse(result);
+      }
+      case "undo": {
+        const { result, turn } = drawing.undo(body as UndoRequest);
+        broadcast({ type: "undone", turn, batches: result.undone });
+        return okResponse(result);
+      }
+      case "command":
+        return okResponse(drawing.command(body as CommandRequest));
       default:
         return errorResponse("not_found", `Unknown operation: ${operation}`);
     }

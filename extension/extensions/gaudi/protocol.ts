@@ -220,6 +220,165 @@ export interface SnapshotResult {
   window: Box;
 }
 
+export interface AddLineInput {
+  type: "line";
+  layer: string;
+  color?: number;
+  linetype?: string;
+  start: Point;
+  end: Point;
+}
+
+export interface AddPolylineInput {
+  type: "polyline";
+  layer: string;
+  color?: number;
+  linetype?: string;
+  points: Point[];
+  bulges?: number[];
+  closed?: boolean;
+}
+
+export interface AddCircleInput {
+  type: "circle";
+  layer: string;
+  color?: number;
+  linetype?: string;
+  center: Point;
+  radius: number;
+}
+
+export interface AddArcInput {
+  type: "arc";
+  layer: string;
+  color?: number;
+  linetype?: string;
+  center: Point;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+}
+
+export interface AddTextInput {
+  type: "text" | "mtext";
+  layer: string;
+  color?: number;
+  linetype?: string;
+  position: Point;
+  text: string;
+  height: number;
+  rotation?: number;
+  style?: string;
+}
+
+export interface AddInsertInput {
+  type: "insert";
+  layer: string;
+  color?: number;
+  linetype?: string;
+  name: string;
+  position: Point;
+  rotation?: number;
+  scale?: number | [number, number];
+  attributes?: Record<string, string>;
+}
+
+export interface AddDimensionInput {
+  type: "dimension";
+  layer: string;
+  color?: number;
+  linetype?: string;
+  kind: "linear" | "aligned";
+  points: Point[];
+  text?: string;
+  style?: string;
+}
+
+export interface AddHatchInput {
+  type: "hatch";
+  layer: string;
+  color?: number;
+  linetype?: string;
+  pattern: string;
+  boundary: string[];
+}
+
+export type AddEntityInput =
+  | AddLineInput
+  | AddPolylineInput
+  | AddCircleInput
+  | AddArcInput
+  | AddTextInput
+  | AddInsertInput
+  | AddDimensionInput
+  | AddHatchInput;
+
+export interface SetEntityProps {
+  layer?: string;
+  color?: number;
+  linetype?: string;
+  text?: string;
+  height?: number;
+  attributes?: Record<string, string>;
+}
+
+export interface LayerOpProps {
+  newName?: string;
+  color?: number;
+  linetype?: string;
+  on?: boolean;
+  frozen?: boolean;
+  locked?: boolean;
+}
+
+export type EditOp =
+  | { op: "add"; entity: AddEntityInput }
+  | { op: "move"; handles: string[]; delta: Point }
+  | { op: "copy"; handles: string[]; delta: Point }
+  | { op: "rotate"; handles: string[]; base: Point; angle: number }
+  | { op: "scale"; handles: string[]; base: Point; factor: number }
+  | { op: "mirror"; handles: string[]; line: [Point, Point]; keep?: boolean }
+  | { op: "offset"; handle: string; distance: number; side: Point }
+  | { op: "stretch"; window: Box; delta: Point }
+  | { op: "delete"; handles: string[] }
+  | { op: "set"; handles: string[]; props: SetEntityProps }
+  | { op: "layer"; action: "create" | "rename" | "delete" | "set"; name: string; props?: LayerOpProps };
+
+export interface Change {
+  kind: "added" | "modified" | "deleted";
+  handle: string;
+  type: EntityType;
+  layer: string;
+  before?: Entity;
+  after?: Entity;
+}
+
+export interface EditRequest {
+  turn: string;
+  label: string;
+  ops: EditOp[];
+}
+
+export interface EditResult {
+  batch: number;
+  changes: Change[];
+}
+
+export interface UndoRequest {
+  scope: "batch" | "turn";
+  turn: string;
+}
+
+export interface UndoResult {
+  undone: number[];
+}
+
+export type CommandRequest = { command: string; lisp?: undefined } | { lisp: string; command?: undefined };
+
+export interface CommandResult {
+  output: string;
+}
+
 export interface StatusEvent extends StatusResult {
   type: "status";
 }
@@ -230,4 +389,18 @@ export interface SelectionEvent {
   count: number;
 }
 
-export type ProtocolEvent = StatusEvent | SelectionEvent;
+export interface ChangesEvent {
+  type: "changes";
+  turn: string;
+  batch: number;
+  label: string;
+  changes: Change[];
+}
+
+export interface UndoneEvent {
+  type: "undone";
+  turn: string;
+  batches: number[];
+}
+
+export type ProtocolEvent = StatusEvent | SelectionEvent | ChangesEvent | UndoneEvent;

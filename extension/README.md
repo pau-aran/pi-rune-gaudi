@@ -10,6 +10,9 @@ Pi package exposing the `gaudi_*` AutoCAD tools as a client of [`docs/protocol.m
 - `gaudi_aggregate` — counts, lengths, and areas grouped by layer, type, or block
 - `gaudi_show` — zoom to and highlight entities in AutoCAD
 - `gaudi_snapshot` — capture a PNG snapshot of the drawing extents or a window
+- `gaudi_edit` — atomic batch of drawing edits in one undo group (asks confirmation unless allowed for the session)
+- `gaudi_undo` — undo the agent's last batch or whole turn
+- `gaudi_command` — run a raw AutoCAD command or AutoLISP expression (always asks)
 
 ## Discovery & Configuration
 

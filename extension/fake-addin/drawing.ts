@@ -3,7 +3,12 @@ import type {
   AggregateRequest,
   AggregateResult,
   Box,
+  Change,
+  CommandRequest,
+  CommandResult,
   DocumentInfo,
+  EditRequest,
+  EditResult,
   Entity,
   InfoResult,
   LayerInfo,
@@ -18,8 +23,11 @@ import type {
   SnapshotRequest,
   SnapshotResult,
   StatusResult,
+  UndoRequest,
+  UndoResult,
 } from "../extensions/gaudi/protocol.ts";
 import defaultFixture from "./fixture.json";
+import { applyEditOp } from "./ops.ts";
 import { renderDrawingPng } from "./png.ts";
 
 export class FakeOpError extends Error {
@@ -302,6 +310,38 @@ export function hydrateEntity(raw: Record<string, unknown>): Entity {
   }
 }
 
+interface DrawingSnapshot {
+  layers: Map<string, LayerSeed>;
+  entities: Map<string, Entity>;
+  nextHandleNum: number;
+  modified: boolean;
+}
+
+interface UndoEntry {
+  batch: number;
+  turn: string;
+  label: string;
+  before: DrawingSnapshot;
+}
+
+function evalFakeLisp(expr: string): string {
+  const trimmed = expr.trim();
+  const arith = /^\(([+\-*/])\s+([-\d.\s]+)\)$/.exec(trimmed);
+  if (arith) {
+    const op = arith[1]!;
+    const nums = arith[2]!.trim().split(/\s+/).map(Number);
+    if (nums.length > 0 && nums.every(Number.isFinite)) {
+      if (op === "+") return String(nums.reduce((a, b) => a + b, 0));
+      if (op === "*") return String(nums.reduce((a, b) => a * b, 1));
+      if (op === "-") return String(nums.length === 1 ? -nums[0]! : nums.slice(1).reduce((a, b) => a - b, nums[0]!));
+      if (op === "/" && nums.slice(1).every((n) => n !== 0)) {
+        return String(nums.slice(1).reduce((a, b) => a / b, nums[0]!));
+      }
+    }
+  }
+  return trimmed;
+}
+
 export class FakeDrawing {
   autocad: string;
   units: string;
@@ -316,6 +356,10 @@ export class FakeDrawing {
   selection: Set<string> = new Set();
   highlighted: Set<string> = new Set();
   lastZoom: Box | null = null;
+  private nextHandleNum = 0x200;
+  private nextBatch = 1;
+  private undoStack: UndoEntry[] = [];
+  private externalDirty = false;
 
   constructor(seed: DrawingSeed = structuredClone(defaultFixture) as DrawingSeed) {
     this.autocad = seed.autocad;
@@ -327,10 +371,35 @@ export class FakeDrawing {
     this.textStyles = [...seed.textStyles];
     this.dimStyles = [...seed.dimStyles];
     this.entities = new Map();
+    let maxHandle = 0x1ff;
     for (const raw of seed.entities) {
       const entity = hydrateEntity(raw);
       this.entities.set(entity.handle, entity);
+      const parsed = Number.parseInt(entity.handle, 16);
+      if (Number.isFinite(parsed) && parsed > maxHandle) maxHandle = parsed;
     }
+    this.nextHandleNum = maxHandle + 1;
+  }
+
+  private captureSnapshot(): DrawingSnapshot {
+    return {
+      layers: new Map([...this.layers.entries()].map(([k, v]) => [k, { ...v }])),
+      entities: new Map([...this.entities.entries()].map(([k, v]) => [k, structuredClone(v)])),
+      nextHandleNum: this.nextHandleNum,
+      modified: this.document?.modified ?? false,
+    };
+  }
+
+  private restoreSnapshot(snap: DrawingSnapshot): void {
+    this.layers = snap.layers;
+    this.entities = snap.entities;
+    this.nextHandleNum = snap.nextHandleNum;
+    if (this.document) this.document.modified = snap.modified;
+  }
+
+  markExternalUserEdit(): void {
+    this.externalDirty = true;
+    if (this.document) this.document.modified = true;
   }
 
   status(): StatusResult {
@@ -513,5 +582,130 @@ export class FakeDrawing {
       data: Buffer.from(png).toString("base64"),
       window: windowBox,
     };
+  }
+
+  edit(req: EditRequest): EditResult {
+    if (typeof req.turn !== "string" || req.turn.length === 0) {
+      throw new FakeOpError("invalid", "turn must be a non-empty string.");
+    }
+    if (typeof req.label !== "string" || req.label.length === 0) {
+      throw new FakeOpError("invalid", "label must be a non-empty string.");
+    }
+    if (!Array.isArray(req.ops) || req.ops.length === 0) {
+      throw new FakeOpError("invalid", "ops must be a non-empty array.");
+    }
+
+    const before = this.captureSnapshot();
+    const state = {
+      layers: this.layers,
+      entities: this.entities,
+      allocHandle: () => (this.nextHandleNum++).toString(16).toUpperCase(),
+    };
+
+    for (let i = 0; i < req.ops.length; i++) {
+      try {
+        applyEditOp(state, req.ops[i]!);
+      } catch (err) {
+        this.restoreSnapshot(before);
+        if (err instanceof FakeOpError) {
+          throw new FakeOpError(err.code, `op ${i}: ${err.message}`);
+        }
+        throw new FakeOpError("internal", `op ${i}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    const changes: Change[] = [];
+    for (const [handle, afterEntity] of this.entities.entries()) {
+      const prevEntity = before.entities.get(handle);
+      if (!prevEntity) {
+        changes.push({
+          kind: "added",
+          handle,
+          type: afterEntity.type,
+          layer: afterEntity.layer,
+          after: structuredClone(afterEntity),
+        });
+      } else if (JSON.stringify(prevEntity) !== JSON.stringify(afterEntity)) {
+        changes.push({
+          kind: "modified",
+          handle,
+          type: afterEntity.type,
+          layer: afterEntity.layer,
+          before: structuredClone(prevEntity),
+          after: structuredClone(afterEntity),
+        });
+      }
+    }
+    for (const [handle, prevEntity] of before.entities.entries()) {
+      if (!this.entities.has(handle)) {
+        changes.push({
+          kind: "deleted",
+          handle,
+          type: prevEntity.type,
+          layer: prevEntity.layer,
+          before: structuredClone(prevEntity),
+        });
+      }
+    }
+
+    const batch = this.nextBatch++;
+    this.undoStack.push({ batch, turn: req.turn, label: req.label, before });
+    this.externalDirty = false;
+    if (this.document) this.document.modified = true;
+
+    return { batch, changes };
+  }
+
+  undo(req: UndoRequest): { result: UndoResult; turn: string } {
+    if (req.scope !== "batch" && req.scope !== "turn") {
+      throw new FakeOpError("invalid", "scope must be 'batch' or 'turn'.");
+    }
+    if (this.externalDirty) {
+      throw new FakeOpError("invalid", "Cannot undo: drawing was modified outside Gaudi since the last agent batch.");
+    }
+    if (this.undoStack.length === 0) {
+      throw new FakeOpError("invalid", "No agent batches to undo.");
+    }
+
+    if (req.scope === "batch") {
+      const top = this.undoStack.pop()!;
+      this.restoreSnapshot(top.before);
+      return { result: { undone: [top.batch] }, turn: top.turn };
+    }
+
+    if (typeof req.turn !== "string" || req.turn.length === 0) {
+      throw new FakeOpError("invalid", "turn is required when scope is 'turn'.");
+    }
+    const top = this.undoStack[this.undoStack.length - 1]!;
+    if (top.turn !== req.turn) {
+      throw new FakeOpError("invalid", `Top undo batch belongs to turn '${top.turn}', not '${req.turn}'.`);
+    }
+
+    const undone: number[] = [];
+    let oldestSnap = top.before;
+    while (this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1]!.turn === req.turn) {
+      const entry = this.undoStack.pop()!;
+      undone.push(entry.batch);
+      oldestSnap = entry.before;
+    }
+    this.restoreSnapshot(oldestSnap);
+    return { result: { undone }, turn: req.turn };
+  }
+
+  command(req: CommandRequest): CommandResult {
+    const hasCommand = typeof req.command === "string" && req.command.trim().length > 0;
+    const hasLisp = typeof req.lisp === "string" && req.lisp.trim().length > 0;
+    if (hasCommand === hasLisp) {
+      throw new FakeOpError("invalid", "Provide exactly one of 'command' or 'lisp'.");
+    }
+    if (hasLisp) {
+      return { output: evalFakeLisp(req.lisp!) };
+    }
+    const cmd = req.command!.trim();
+    if (cmd.toUpperCase().startsWith("_ZOOM")) {
+      this.lastZoom = this.extents();
+      return { output: `Command: ${cmd}\nRegenerating model.` };
+    }
+    return { output: `Command: ${cmd}\nOK` };
   }
 }
