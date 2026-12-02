@@ -107,4 +107,33 @@ t.test("turns marks undone batches of the turn", function()
     t.eq(batches[1].undone, false)
 end)
 
+t.test("turns keeps each session's latest snapshot across turns", function()
+    local s = turns.new()
+    local other = table.clone(IMAGE)
+    other.id = "img-2"
+    turns.step(s, { type = "turn", session = "ses_a", turn = "t1", phase = "start" })
+    turns.step(s, { type = "snapshot", turn = "t1", image = IMAGE })
+    t.eq(s.snapshots.ses_a, IMAGE)
+    turns.step(s, { type = "turn", session = "ses_a", turn = "t2", phase = "start" })
+    t.eq(s.snapshots.ses_a, IMAGE)
+    turns.step(s, { type = "snapshot", turn = "t2", image = other })
+    t.eq(s.snapshots.ses_a, other)
+end)
+
+t.test("turns ignores a snapshot no turn asked for", function()
+    local s = turns.new()
+    turns.step(s, { type = "turn", session = "ses_a", turn = "t1", phase = "start" })
+    turns.step(s, { type = "snapshot", image = IMAGE })
+    t.eq(s.snapshots, {})
+end)
+
+t.test("turns keeps a snapshot that comes before its turn's mark", function()
+    local s = turns.new()
+    turns.step(s, { type = "snapshot", turn = "t1", image = IMAGE })
+    t.eq(s.snapshots, {})
+    turns.step(s, { type = "turn", session = "ses_a", turn = "t1", phase = "start" })
+    t.eq(s.snapshots.ses_a, IMAGE)
+    t.eq(s.early, nil)
+end)
+
 return nil

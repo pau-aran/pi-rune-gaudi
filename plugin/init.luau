@@ -95,6 +95,10 @@ return plugin.defineWindow(function(ctx)
             fetchPicture(event.before)
             fetchPicture(event.after)
             changed:Fire()
+        elseif event.type == "snapshot" and type(event.image) == "table" then
+            turns.step(log, event)
+            fetchPicture(event.image)
+            changed:Fire()
         end
     end
 
@@ -195,6 +199,7 @@ return plugin.defineWindow(function(ctx)
                     batches = batches,
                     sides = sides,
                     pictures = pictures,
+                    snapshot = log.snapshots[session],
                     undoing = turn ~= nil and undoing == turn,
                     search = function()
                         dispatch({ type = "search" })

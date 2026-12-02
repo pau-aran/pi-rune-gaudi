@@ -2,9 +2,10 @@
 -- The agent's changes per session (`docs/plan.md` section 5, "Changes this turn"). The Pi
 -- extension marks each turn with a `gaudi.turn` message (`pi.message`, `details` `{ phase, turn }`),
 -- which ties the turn id to its session; the add-in's `changes` and `undone` events carry the same
--- turn id. Each session keeps only its latest turn's batches. The add-in's events and the
--- extension's messages come on different connections, so a turn's batches can come before its
--- mark: they wait for it, but only the latest such turn's.
+-- turn id. Each session keeps only its latest turn's batches, and the latest snapshot the agent
+-- took in any of its turns. The add-in's events and the extension's messages come on different
+-- connections, so a turn's batches and snapshot can come before its mark: they wait for it, but
+-- only the latest such turn's.
 
 local turns = {}
 
@@ -20,15 +21,21 @@ export type State = {
     sessions: { [string]: string },
     -- Each current turn's batches, and those of the latest turn not marked yet, oldest first.
     batches: { [string]: { Batch } },
+    -- Each session's latest snapshot.
+    snapshots: { [string]: Image },
+    -- The latest snapshot of a turn not marked yet.
+    early: { turn: string, image: Image }?,
 }
 
 export type Event =
     { type: "turn", session: string, turn: string, phase: string }
     | { type: "changes", turn: string, batch: number, label: string, changes: { Change }, before: Image?, after: Image? }
     | { type: "undone", turn: string, batches: { number } }
+    -- `turn` is nil for a snapshot no agent turn asked for.
+    | { type: "snapshot", turn: string?, image: Image }
 
 function turns.new(): State
-    return { current = {}, sessions = {}, batches = {} }
+    return { current = {}, sessions = {}, batches = {}, snapshots = {} }
 end
 
 function turns.step(state: State, event: Event)
@@ -43,6 +50,11 @@ function turns.step(state: State, event: Event)
             end
             state.current[event.session] = event.turn
             state.batches[event.turn] = state.batches[event.turn] or {}
+        end
+        local early = state.early
+        if early and early.turn == event.turn then
+            state.snapshots[event.session] = early.image
+            state.early = nil
         end
     elseif event.type == "changes" then
         local list = state.batches[event.turn]
@@ -63,6 +75,13 @@ function turns.step(state: State, event: Event)
             after = event.after,
             undone = false,
         })
+    elseif event.type == "snapshot" and event.turn then
+        local session = state.sessions[event.turn]
+        if session then
+            state.snapshots[session] = event.image
+        else
+            state.early = { turn = event.turn, image = event.image }
+        end
     elseif event.type == "undone" then
         local list: { Batch } = state.batches[event.turn] or {}
         for _, batch in list do

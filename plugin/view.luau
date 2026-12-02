@@ -2,7 +2,8 @@
 -- The Gaudi tab (`mock/index.html`, `panelHTML`): sections one under another, each a quiet
 -- heading over its content, split by hairlines. Conexión shows the link to AutoCAD and the
 -- active drawing, or how to connect while there is none; Cambios de este turno, the agent's
--- batches of the session's latest turn, each with AutoCAD's before and after images.
+-- batches of the session's latest turn, each with AutoCAD's before and after images; Instantánea,
+-- the latest image the agent asked AutoCAD for.
 
 local ui = require("@opencode/ui")
 local machine = require("./machine")
@@ -21,6 +22,8 @@ export type Env = {
     sides: { [number]: string },
     -- The decoded images, by URL.
     pictures: { [string]: ImageId },
+    -- The session's latest snapshot.
+    snapshot: turns.Image?,
     undoing: boolean,
     search: () -> (),
     show: (handles: { string }) -> (),
@@ -210,6 +213,25 @@ local function change(v: View, env: Env, c: turns.Change): UiNode
     return ui.col(CARD, { key = `change-{c.handle}` }, lines)
 end
 
+-- An image AutoCAD drew, as wide as the pane and at most 260 high; `show` makes it a button.
+local function picture(env: Env, key: string, image: turns.Image, show: UiHandler?): UiNode
+    local w = env.width - 28
+    local h = math.min(260, math.floor(w * image.height / image.width))
+    return ui.box({
+        key = key,
+        role = if show then "button" else nil,
+        label = if show then env.I18n:T("action.show") else nil,
+        w = w,
+        h = h,
+        radius = 8,
+        clip = true,
+        border = "border-weak",
+        onPress = show,
+    }, {
+        ui.image({ image = env.pictures[image.url], w = w, h = h, fit = "contain", placeholder = "surface-1" }),
+    })
+end
+
 -- One batch: its number and label, Antes / Después over AutoCAD's image (a press shows the batch in
 -- AutoCAD), and its changes.
 local function batch(v: View, env: Env, b: turns.Batch): UiNode
@@ -246,25 +268,16 @@ local function batch(v: View, env: Env, b: turns.Batch): UiNode
     table.insert(rows, ui.row({ w = "full", gap = 6, align = "center" }, head))
     local image: turns.Image? = if side == "before" then b.before else b.after
     if image then
-        local w = env.width - 28
-        local h = math.min(260, math.floor(w * image.height / image.width))
         table.insert(
             rows,
-            ui.box({
-                key = `image-{b.batch}-{side}`,
-                role = "button",
-                label = I18n:T("action.show"),
-                w = w,
-                h = h,
-                radius = 8,
-                clip = true,
-                border = "border-weak",
-                onPress = v:Handler(function()
+            picture(
+                env,
+                `image-{b.batch}-{side}`,
+                image,
+                v:Handler(function()
                     env.show(handles)
-                end),
-            }, {
-                ui.image({ image = env.pictures[image.url], w = w, h = h, fit = "contain", placeholder = "surface-1" }),
-            })
+                end)
+            )
         )
     end
     for _, c in b.changes do
@@ -302,11 +315,22 @@ local function changes(v: View, env: Env): UiNode
     return section("gaudi-changes", I18n:T("section.changes"), rows, if count > 0 then count else nil)
 end
 
+local function snapshot(env: Env): UiNode
+    local I18n = env.I18n
+    local image = env.snapshot
+    local body = if image then picture(env, `snapshot-{image.id}`, image) else ui.text(I18n:T("snapshot.none"), QUIET)
+    return section("gaudi-snapshot", I18n:T("section.snapshot"), { body })
+end
+
 function view.panel(v: View, env: Env): UiNode
     local rows = connection(v, env)
     if env.conn.kind == "connected" and env.turn then
         table.insert(rows, ui.divider())
         table.insert(rows, changes(v, env))
+    end
+    if env.conn.kind == "connected" then
+        table.insert(rows, ui.divider())
+        table.insert(rows, snapshot(env))
     end
     return ui.col({ key = "gaudi", w = "full", h = "full", scrollY = true, px = 14, pb = 16 }, rows)
 end

@@ -6,10 +6,11 @@ The Gaudi panel for Pi Rune (`docs/plan.md` section 5): a tab of the session's s
 
 - **Conexión**: `desconectado`, `conectando`, `conectado` (or `AutoCAD ocupado` while the add-in reports `busy`) and `error`, with the active drawing, its units, the current layout and the add-in's address. While there is no add-in it shows how to connect and a *Buscar AutoCAD* button.
 - **Cambios de este turno**: the agent's batches in the session's latest turn, each with its label, AutoCAD's *Antes* / *Después* image (a press zooms AutoCAD to the batch) and its changes (entity type, handle, layer, what happened; a dimension's measurement before and after), each with *Mostrar en AutoCAD*. *Deshacer turno* undoes every batch of the turn (`undo` with `scope: turn`).
+- **Instantánea**: the latest image the agent asked AutoCAD for (`gaudi_snapshot`, the add-in's `snapshot` event) in any turn of the session.
 
 ## Turns
 
-The Pi extension sends a `gaudi.turn` custom message at the start and end of each agent run (`pi.message`, `details: { phase, turn }`); the panel listens with `Server:OnEvent("pi.message")`. That ties the turn id to the session; the add-in's `changes` and `undone` events carry the same id. A new turn of a session replaces the previous one. Both streams arrive on different connections, so batches that come before their turn's mark wait for it (`turns.luau`).
+The Pi extension sends a `gaudi.turn` custom message at the start and end of each agent run (`pi.message`, `details: { phase, turn }`); the panel listens with `Server:OnEvent("pi.message")`. That ties the turn id to the session; the add-in's `changes`, `undone` and `snapshot` events carry the same id. A new turn of a session replaces the previous one. Both streams arrive on different connections, so batches that come before their turn's mark wait for it (`turns.luau`).
 
 ## Images
 
@@ -28,7 +29,7 @@ A plugin can read neither its environment nor a file outside its workspace, so t
 |---|---|
 | `init.luau` | Window half: services, the panel, and the effects (process, HTTP, WebSocket, timers). |
 | `machine.luau` | The connection state machine: `step(state, event) -> (state, effects)`. |
-| `turns.luau` | The changes per session and turn: `step(state, event)` for turn marks, `changes` and `undone`. |
+| `turns.luau` | The changes and snapshots per session and turn: `step(state, event)` for turn marks, `changes`, `undone` and `snapshot`. |
 | `discover.luau` | The discovery process and its output. |
 | `json.luau` | JSON decoding for WebSocket frames and the discovery file. |
 | `view.luau` | The panel's `ui.*` tree. |

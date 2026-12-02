@@ -48,5 +48,7 @@
   "failed.undo": "No se pudo deshacer el turno",
   "error.busy": "AutoCAD está en un comando o un cuadro de diálogo. Termínalo y vuelve a intentarlo.",
   "error.no_document": "No hay ningún dibujo abierto en AutoCAD.",
-  "error.unreachable": "El complemento Gaudi no responde."
+  "error.unreachable": "El complemento Gaudi no responde.",
+  "section.snapshot": "Instantánea",
+  "snapshot.none": "Aún no hay instantáneas. Gaudi guarda aquí la última zona del dibujo que ha mirado el agente."
 }

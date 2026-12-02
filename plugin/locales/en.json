@@ -48,5 +48,7 @@
   "failed.undo": "Could not undo the turn",
   "error.busy": "AutoCAD is in a command or a dialog. Finish it and try again.",
   "error.no_document": "No drawing is open in AutoCAD.",
-  "error.unreachable": "The Gaudi add-in does not answer."
+  "error.unreachable": "The Gaudi add-in does not answer.",
+  "section.snapshot": "Snapshot",
+  "snapshot.none": "No snapshots yet. Gaudi keeps here the latest part of the drawing the agent looked at."
 }
