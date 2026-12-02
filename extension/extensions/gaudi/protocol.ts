@@ -379,6 +379,24 @@ export interface CommandResult {
   output: string;
 }
 
+export interface PlotRequest {
+  layout: string;
+  plotStyle: string;
+  paper?: string;
+  path: string;
+}
+
+export interface PlotResult {
+  path: string;
+  pages: number;
+}
+
+export type SaveRequest = Record<string, never> | { copyTo: string; format: "dwg" | "dxf" };
+
+export interface SaveResult {
+  path: string;
+}
+
 export interface StatusEvent extends StatusResult {
   type: "status";
 }

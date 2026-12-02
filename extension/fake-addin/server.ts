@@ -3,9 +3,11 @@ import type {
   AggregateRequest,
   CommandRequest,
   EditRequest,
+  PlotRequest,
   ProtocolErrorCode,
   ProtocolEvent,
   QueryRequest,
+  SaveRequest,
   ShowRequest,
   SnapshotRequest,
   UndoRequest,
@@ -186,6 +188,10 @@ async function handleOperation(
       }
       case "command":
         return okResponse(drawing.command(body as CommandRequest));
+      case "plot":
+        return okResponse(drawing.plot(body as PlotRequest));
+      case "save":
+        return okResponse(drawing.save(body as SaveRequest));
       default:
         return errorResponse("not_found", `Unknown operation: ${operation}`);
     }

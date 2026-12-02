@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createSessionState, registerPhase2Tools } from "./edit-tools.ts";
-import { registerPhase0Tools, registerPhase1Tools } from "./tools.ts";
+import { registerPhase0Tools, registerPhase1Tools, registerPhase3Tools } from "./tools.ts";
 
 const TURN_MESSAGE_TYPE = "gaudi.turn";
 
@@ -45,4 +45,5 @@ export default function gaudiExtension(pi: ExtensionAPI): void {
   registerPhase0Tools(pi);
   registerPhase1Tools(pi);
   registerPhase2Tools(pi, state);
+  registerPhase3Tools(pi);
 }

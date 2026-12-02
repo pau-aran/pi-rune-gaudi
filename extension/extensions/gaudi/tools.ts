@@ -12,7 +12,9 @@ import { callAddin, formatClientError, type AddinClientError } from "./client.ts
 import type {
   AggregateResult,
   InfoResult,
+  PlotResult,
   QueryResult,
+  SaveResult,
   ShowResult,
   SnapshotResult,
   StatusResult,
@@ -267,6 +269,111 @@ export function registerPhase1Tools(pi: ExtensionAPI): void {
           { type: "image", data: res.value.data, mimeType: res.value.mime },
         ],
         details: { window: res.value.window, mime: res.value.mime },
+      };
+    },
+  });
+}
+
+function normalizePath(p: string): string {
+  return p.startsWith("@") ? p.slice(1) : p;
+}
+
+export function registerPhase3Tools(pi: ExtensionAPI): void {
+  pi.registerTool({
+    name: "gaudi_plot",
+    label: "Gaudi Plot",
+    description: "Plot a drawing layout to PDF using AutoCAD's DWG To PDF.pc3 plotter and a CTB plot style.",
+    promptSnippet: "Plot a drawing layout to PDF using a CTB plot style",
+    executionMode: "sequential",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    parameters: Type.Object({
+      layout: Type.String({ minLength: 1, description: "Layout name (e.g. 'A1-Planta'). Discover via gaudi_info." }),
+      plotStyle: Type.String({ minLength: 1, description: "Plot style table (e.g. 'monocromo.ctb')." }),
+      paper: Type.Optional(
+        Type.String({ minLength: 1, description: "Optional canonical paper size (e.g. 'ISO_A1_(841.00_x_594.00_MM)')." }),
+      ),
+      path: Type.String({ minLength: 1, description: "Output PDF file path." }),
+    }),
+    async execute(_toolCallId, params, signal) {
+      const path = normalizePath(params.path);
+      const body: Record<string, unknown> = {
+        layout: params.layout,
+        plotStyle: params.plotStyle,
+        path,
+      };
+      if (params.paper !== undefined) body.paper = params.paper;
+      const res = await callAddin<PlotResult>("plot", body, { signal, timeoutMs: 60_000 });
+      if (!res.ok) return errorResult(res.error);
+      return {
+        content: [{ type: "text", text: `Plotted layout '${params.layout}' (${res.value.pages} page(s)) to ${res.value.path}` }],
+        details: { plot: res.value },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "gaudi_save",
+    label: "Gaudi Save",
+    description:
+      "Save the active AutoCAD drawing (asks confirmation before overwriting), or save a copy as DWG/DXF without overwriting the open file.",
+    promptSnippet: "Save the open drawing (with confirmation) or save a DWG/DXF copy",
+    promptGuidelines: [
+      "Prefer saving a copy with copyTo unless the user explicitly asks to overwrite the open drawing.",
+    ],
+    executionMode: "sequential",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    parameters: Type.Object({
+      copyTo: Type.Optional(
+        Type.String({
+          minLength: 1,
+          description: "Output file path for saving a copy. Omit to save over the active drawing (always asks confirmation).",
+        }),
+      ),
+      format: Type.Optional(
+        StringEnum(["dwg", "dxf"] as const, {
+          description: "File format when saving a copy (inferred from copyTo extension if omitted, defaults to 'dwg').",
+        }),
+      ),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx: ExtensionToolContext) {
+      if (params.copyTo !== undefined) {
+        const copyTo = normalizePath(params.copyTo);
+        const format: "dwg" | "dxf" =
+          params.format === "dxf" || params.format === "dwg"
+            ? params.format
+            : copyTo.toLowerCase().endsWith(".dxf")
+              ? "dxf"
+              : "dwg";
+        const res = await callAddin<SaveResult>("save", { copyTo, format }, { signal, timeoutMs: 60_000 });
+        if (!res.ok) return errorResult(res.error);
+        return {
+          content: [{ type: "text", text: `Saved ${format.toUpperCase()} copy to ${res.value.path}` }],
+          details: { save: res.value, copy: true, format },
+        };
+      }
+
+      if (!ctx.hasUI) {
+        return {
+          content: [{ type: "text", text: "Save blocked: no UI available to confirm overwriting the open drawing. Use copyTo to save a copy." }],
+          details: { cancelled: true },
+          isError: true,
+        };
+      }
+
+      const approved = await ctx.ui.confirm("Save drawing?", "Overwrite the open drawing file in AutoCAD?");
+      if (!approved) {
+        return {
+          content: [{ type: "text", text: "Save cancelled by user." }],
+          details: { cancelled: true },
+          isError: true,
+        };
+      }
+
+      const res = await callAddin<SaveResult>("save", {}, { signal, timeoutMs: 60_000 });
+      if (!res.ok) return errorResult(res.error);
+      return {
+        content: [{ type: "text", text: `Saved drawing to ${res.value.path}` }],
+        details: { save: res.value, copy: false },
       };
     },
   });

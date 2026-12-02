@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type {
   AggregateGroup,
   AggregateRequest,
@@ -13,11 +15,15 @@ import type {
   InfoResult,
   LayerInfo,
   LayoutInfo,
+  PlotRequest,
+  PlotResult,
   Point,
   ProtocolErrorCode,
   QueryFilter,
   QueryRequest,
   QueryResult,
+  SaveRequest,
+  SaveResult,
   ShowRequest,
   ShowResult,
   SnapshotRequest,
@@ -708,4 +714,78 @@ export class FakeDrawing {
     }
     return { output: `Command: ${cmd}\nOK` };
   }
+
+  plot(req: PlotRequest): PlotResult {
+    if (typeof req.layout !== "string" || req.layout.trim().length === 0) {
+      throw new FakeOpError("invalid", "layout is required.");
+    }
+    const layout = this.layouts.find((l) => l.name === req.layout);
+    if (!layout) {
+      throw new FakeOpError("not_found", `Layout not found: ${req.layout}`);
+    }
+    if (typeof req.plotStyle !== "string" || req.plotStyle.trim().length === 0) {
+      throw new FakeOpError("invalid", "plotStyle is required.");
+    }
+    if (typeof req.path !== "string" || req.path.trim().length === 0) {
+      throw new FakeOpError("invalid", "path is required.");
+    }
+
+    const paper = req.paper ?? layout.paper;
+    const label = `${this.document?.name ?? "drawing"} | ${layout.name} | ${req.plotStyle} | ${paper}`.replace(
+      /[()\\]/g,
+      " ",
+    );
+    const pdf = buildMinimalPdf(label);
+    mkdirSync(dirname(req.path), { recursive: true });
+    writeFileSync(req.path, pdf);
+    return { path: req.path, pages: 1 };
+  }
+
+  save(req: SaveRequest): SaveResult {
+    const rec = req as { copyTo?: unknown; format?: unknown };
+    if (rec.copyTo !== undefined) {
+      if (typeof rec.copyTo !== "string" || rec.copyTo.trim().length === 0) {
+        throw new FakeOpError("invalid", "copyTo must be a non-empty path.");
+      }
+      if (rec.format !== "dwg" && rec.format !== "dxf") {
+        throw new FakeOpError("invalid", "format must be 'dwg' or 'dxf'.");
+      }
+      mkdirSync(dirname(rec.copyTo), { recursive: true });
+      const content = rec.format === "dxf"
+        ? `0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF\n`
+        : JSON.stringify({ format: "dwg", document: this.document?.name, entities: this.entities.size });
+      writeFileSync(rec.copyTo, content, "utf8");
+      return { path: rec.copyTo };
+    }
+
+    if (!this.document) {
+      throw new FakeOpError("no_document", "No drawing is open.");
+    }
+    this.document.modified = false;
+    return { path: this.document.path };
+  }
+}
+
+function buildMinimalPdf(title: string): Buffer {
+  const stream = `BT /F1 12 Tf 40 760 Td (${title}) Tj ET`;
+  const objects = [
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+    "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+    `5 0 obj << /Length ${Buffer.byteLength(stream, "utf8")} >> stream\n${stream}\nendstream endobj\n`,
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(out, "utf8"));
+    out += obj;
+  }
+  const xrefStart = Buffer.byteLength(out, "utf8");
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    out += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+  }
+  out += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  return Buffer.from(out, "utf8");
 }

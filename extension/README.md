@@ -13,6 +13,12 @@ Pi package exposing the `gaudi_*` AutoCAD tools as a client of [`docs/protocol.m
 - `gaudi_edit` — atomic batch of drawing edits in one undo group (asks confirmation unless allowed for the session)
 - `gaudi_undo` — undo the agent's last batch or whole turn
 - `gaudi_command` — run a raw AutoCAD command or AutoLISP expression (always asks)
+- `gaudi_plot` — plot a layout to PDF with AutoCAD's `DWG To PDF.pc3` plotter and a CTB style
+- `gaudi_save` — save the active drawing (asks before overwriting) or save a DWG/DXF copy
+
+## Skill
+
+`skills/gaudi/SKILL.md` provides Spanish architectural drafting conventions, unit/coordinate rules, and the safe discover → inspect → edit → verify workflow.
 
 ## Discovery & Configuration
 
