@@ -42,6 +42,16 @@ Response, failure: `{ "ok": false, "error": { "code": "…", "message": "…" } 
 - A handle is AutoCAD's entity handle as a hex string (`"2F3"`). Handles are stable in a drawing.
 - A box is `[minX, minY, maxX, maxY]`.
 
+## Image
+
+AutoCAD draws every image; the add-in keeps the newest 100 in memory.
+
+```json
+{ "id": "img-12", "url": "http://127.0.0.1:51234/v1/images/img-12?exp=1764710000&sig=…", "window": [0, 0, 5000, 4000], "width": 1024, "height": 819 }
+```
+
+`GET /v1/images/<id>?exp=…&sig=…` returns the PNG. It takes no `Authorization` header, because Rune's image loader sends none: `sig` is HMAC-SHA256 of `<id>:<exp>` with the token, in hex, and `exp` is a Unix time one hour after the URL was made. A bad or expired signature is `unauthorized`; an evicted image is `not_found`.
+
 ## Entity
 
 ```json
@@ -107,7 +117,7 @@ The batch is atomic and is one undo group: if one op fails, nothing changes and 
 | `set` | `handles`, `props`: any of `layer`, `color`, `linetype`, `text`, `height`, `attributes` |
 | `layer` | `action` (`create`, `rename`, `delete`, `set`), `name`, `props`: `newName`, `color`, `linetype`, `on`, `frozen`, `locked` |
 
-Result: `{ "batch": 7, "changes": [Change] }`, where a Change is `{ "kind": "added" | "modified" | "deleted", "handle", "type", "layer", "before": Entity?, "after": Entity? }`.
+Result: `{ "batch": 7, "changes": [Change], "before": Image, "after": Image }`. The two images show the same window: the box of everything the batch touched, before and after, with a 10% margin. Either is `null` when the capture fails; the edit still succeeds. A Change is `{ "kind": "added" | "modified" | "deleted", "handle", "type", "layer", "before": Entity?, "after": Entity? }`.
 
 ### `show`
 
@@ -115,7 +125,7 @@ Body: `{ "handles": ["2F3"], "zoom": true, "highlight": true }`. Empty `handles`
 
 ### `snapshot`
 
-Body: `{ "window": box?, "width": 1024 }`. No `window` means the extents. Result: `{ "mime": "image/png", "data": "<base64>", "window": box }`.
+Body: `{ "window": box?, "width": 1024, "turn": "<id>"? }`. No `window` means the extents. Result: `{ "image": Image, "data": "<base64 PNG>" }`.
 
 ### `undo`
 
@@ -143,5 +153,6 @@ Each WebSocket message is one JSON object with `type`:
 |---|---|---|
 | `status` | the `status` result | On connect, and when the document, layout or busy state changes. |
 | `selection` | `handles`, `count` | The user's selection changed (debounced 200 ms; `handles` capped at 100). |
-| `changes` | `turn`, `batch`, `label`, `changes` | After each `edit`. |
+| `changes` | `turn`, `batch`, `label`, `changes`, `before`, `after` | After each `edit`. |
+| `snapshot` | `turn`, `image` | After each `snapshot`. |
 | `undone` | `turn`, `batches` | After each `undo`. |
