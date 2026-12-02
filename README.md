@@ -1,0 +1,17 @@
+# Pi Rune Gaudi
+
+An extension for [Pi Rune](https://github.com/pau-aran/pi-rune) for architects: open an AutoCAD drawing, see it rendered, ask the agent to change it, and watch the changes land live. Export the result to PDF or back to AutoCAD.
+
+Status: planning. See [`docs/plan.md`](docs/plan.md) and [`docs/research.md`](docs/research.md).
+
+## Parts
+
+| Folder | What |
+|---|---|
+| `plugin/` | Rune Luau plugin: the drawing pane, file viewer, layers, export |
+| `extension/` | Pi package (TypeScript): the agent's drawing tools and skill |
+| `engine/` | `gaudi-engine` (Rust): open drawings, edits, undo, rendering, export |
+
+## License
+
+MIT
