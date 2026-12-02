@@ -133,6 +133,7 @@ public sealed record SnapshotBody
 {
     public double[]? Window { get; init; }
     public int Width { get; init; } = 1024;
+    public string? Turn { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -182,6 +183,13 @@ public sealed record Props
 }
 
 public sealed record Change(string Kind, string Handle, string Type, string? Layer, Entity? Before, Entity? After);
+
+/// <summary>The <c>edit</c> result. The images are <c>null</c>, not left out, when AutoCAD could not draw them.</summary>
+public sealed record EditResult(
+    int Batch,
+    IReadOnlyList<Change> Changes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] Image? Before,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] Image? After);
 
 public sealed record QueryResult(IReadOnlyList<Entity> Entities, int Total, int Offset);
 

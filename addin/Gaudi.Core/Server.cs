@@ -170,6 +170,8 @@ public sealed partial class Server : IDisposable
             if (request == null) return;
             if (request.Path == "/v1/events" && request.Method == "GET")
                 await Events(stream, request);
+            else if (request.Path.StartsWith("/v1/images/") && request.Method == "GET")
+                await ImageResponse(stream, request);
             else
                 await Respond(stream, await Operation(stream, request));
         }
@@ -193,6 +195,18 @@ public sealed partial class Server : IDisposable
             var error = e as ApiError ?? new ApiError("internal", e.Message);
             return (error.Http, JsonSerializer.Serialize(new { ok = false, error = new { code = error.Code, message = error.Message } }, Json.Options));
         }
+    }
+
+    async Task ImageResponse(Stream stream, Request request)
+    {
+        byte[] png;
+        try { png = ImagePng(request.Path["/v1/images/".Length..], request.Query("exp"), request.Query("sig")); }
+        catch (ApiError e)
+        {
+            await Respond(stream, (e.Http, JsonSerializer.Serialize(new { ok = false, error = new { code = e.Code, message = e.Message } }, Json.Options)));
+            return;
+        }
+        await Respond(stream, 200, "image/png", png);
     }
 
     bool Authorized(string? value, string prefix) =>
@@ -242,10 +256,12 @@ public sealed partial class Server : IDisposable
         }
     }
 
-    static async Task Respond(Stream stream, (int Code, string Json) response)
+    static Task Respond(Stream stream, (int Code, string Json) response) =>
+        Respond(stream, response.Code, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(response.Json));
+
+    static async Task Respond(Stream stream, int code, string contentType, byte[] body)
     {
-        var body = Encoding.UTF8.GetBytes(response.Json);
-        var head = $"HTTP/1.1 {response.Code} {Reason(response.Code)}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n";
+        var head = $"HTTP/1.1 {code} {Reason(code)}\r\nContent-Type: {contentType}\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
         await stream.WriteAsync(body);
     }

@@ -16,19 +16,27 @@ public sealed partial class Server
         if (ops.Length == 0) throw ApiError.Invalid("ops", "at least one op");
         for (var i = 0; i < ops.Length; i++) Check.Op(Check.Required(ops[i], $"ops[{i}]"), $"ops[{i}]");
 
-        var (batch, changes) = await Run(() =>
+        var result = await Run(() =>
         {
-            var changes = cad.Edit(ops);
-            lock (gate) return (++lastBatch, changes);
+            // A dry run finds the window before anything changes, so the before image shows the same window as the after one.
+            var window = Touched(cad.Edit(ops, commit: false));
+            var before = TryDraw(window);
+            var changes = cad.Edit(ops, commit: true);
+            var after = TryDraw(window);
+            lock (gate) return new EditResult(++lastBatch, changes, before, after);
         }, command: true);
 
-        Broadcast("changes", new JsonObject
-        {
-            ["turn"] = turn,
-            ["batch"] = batch,
-            ["label"] = e.Label ?? "",
-            ["changes"] = JsonSerializer.SerializeToNode(changes, Json.Options),
-        });
-        return new { batch, changes };
+        var message = JsonSerializer.SerializeToNode(result, Json.Options)!.AsObject();
+        message["turn"] = turn;
+        message["label"] = e.Label ?? "";
+        Broadcast("changes", message);
+        return result;
+    }
+
+    /// <summary>The box of everything the changes touched, before and after, with a 10% margin; null when nothing has a box.</summary>
+    static double[]? Touched(IEnumerable<Change> changes)
+    {
+        var box = Extents(changes.SelectMany(c => new[] { c.Before, c.After }).OfType<Entity>());
+        return box == null ? null : Pad(box, 0.1);
     }
 }

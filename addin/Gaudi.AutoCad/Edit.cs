@@ -15,14 +15,22 @@ sealed partial class AutoCad
     sealed record Batch(Transaction Tr, Database Db, List<Change> Changes);
 
     /// <summary>
-    /// Runs in command context. An UNDO mark before the group lets <see cref="Undo"/> step back exactly to the start of
-    /// the batch; the group makes the batch one Ctrl+Z.
+    /// Runs in command context. An UNDO mark before the group lets undo step back exactly to the start of
+    /// the batch; the group makes the batch one Ctrl+Z. A dry run aborts its transaction and leaves the undo stack alone.
     /// </summary>
-    public IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops)
+    public IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops, bool commit)
     {
         var doc = Doc();
-        var ed = doc.Editor;
         var changes = new List<Change>();
+        if (!commit)
+        {
+            using var dry = doc.Database.TransactionManager.StartTransaction();
+            var trial = new Batch(dry, doc.Database, changes);
+            for (var i = 0; i < ops.Count; i++) Apply(trial, ops[i], $"ops[{i}]");
+            dry.Abort();
+            return changes;
+        }
+        var ed = doc.Editor;
         ed.Command("_.UNDO", "_Mark");
         ed.Command("_.UNDO", "_BEgin");
         var done = false;

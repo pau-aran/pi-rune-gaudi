@@ -41,10 +41,12 @@ public class ViewTests : Harness
     public async Task Snapshot_defaults_to_the_extents_with_a_margin()
     {
         var result = await Ok("snapshot");
-        Assert.Equal("image/png", result.GetProperty("mime").GetString());
         Assert.Equal(Convert.ToBase64String([0x89, 0x50, 0x4E, 0x47]), result.GetProperty("data").GetString());
+        var image = result.GetProperty("image");
         // extents [0, 0, 1000, 500] plus 5%: 1100 x 600, so 1024 x 559 pixels, and the window grows to that shape
-        Assert.Equal("[-50,-50.244140625,1050,550.244140625]", result.GetProperty("window").GetRawText());
+        Assert.Equal("[-50,-50.244140625,1050,550.244140625]", image.GetProperty("window").GetRawText());
+        Assert.Equal(1024, image.GetProperty("width").GetInt32());
+        Assert.Equal(559, image.GetProperty("height").GetInt32());
         Assert.Equal(1024, Cad.Snapped!.Value.Width);
         Assert.Equal(559, Cad.Snapped.Value.Height);
     }
@@ -54,7 +56,7 @@ public class ViewTests : Harness
     {
         var result = await Ok("snapshot", """{"window": [0, 0, 100, 100], "width": 200}""");
         Assert.Equal(200, Cad.Snapped!.Value.Height);
-        Assert.Equal("[0,0,100,100]", result.GetProperty("window").GetRawText());
+        Assert.Equal("[0,0,100,100]", result.GetProperty("image").GetProperty("window").GetRawText());
 
         var (window, height) = Server.Fit([0, 0, 10, 1000], 100);
         Assert.Equal(4096, height);

@@ -4,6 +4,11 @@ public class EditTests : Harness
 {
     const string Move = """{"turn": "t1", "label": "Mover tabique", "ops": [{"op": "move", "handles": ["2F3"], "delta": [200, 0]}]}""";
 
+    public EditTests()
+    {
+        Cad.Drawing = [new() { Handle = "2F3", Type = "line", Layer = "TABIQUES", Bbox = [0, 0, 3000, 0] }];
+    }
+
     [Fact]
     public async Task Edit_runs_the_batch_in_command_context_and_numbers_it()
     {

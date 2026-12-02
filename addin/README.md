@@ -24,7 +24,9 @@ These are this add-in's readings of `docs/protocol.md`; they do not change it.
 - `aggregate` lengths: lines, polylines, arcs, circles. Areas: closed polylines, circles, hatches.
 - `show`: `zoom` and `highlight` default to `true`. A highlight stays until the next `show` (or a regen). Handles outside the current space are `not_found`.
 - `edit`: `label` is optional. An op with a field it does not use fails (`ops[0].angle: not used by move`). New entities take the drawing's defaults (current layer, text style, `TEXTSIZE`, dimension style) for what they leave out; `layer`, `linetype` and styles must exist (`not_found`), so create a layer in an earlier op of the same batch. A linear dimension is vertical when its dimension-line point lies beside the two points, else horizontal, as with DIMLINEAR. `hatch.pattern` defaults to `SOLID`. `mirror` mirrors text too (as with `MIRRTEXT` 1). `stretch` skips locked layers, as STRETCH does. Layer ops report no entity changes; a layer colour is 1 to 255.
-- `snapshot` renders the current space in plan on a black background. Without `window` it shows the extents plus 5 %. The image is `width` pixels wide and at most 4096 high; the returned `window` is the requested one grown about its centre to the image's shape.
+- `snapshot` renders the current space in plan on a black background. Without `window` it shows the extents plus 5 %. The image is `width` pixels wide and at most 4096 high; the image's `window` is the requested one grown about its centre to the image's shape. The `snapshot` event carries `turn: null` when the body has no `turn`.
+- `edit` images: to draw "before" over the same window as "after", the batch first runs dry (applied in a transaction, then aborted) to learn what it touches; then AutoCAD draws before, applies the batch and draws after, 1024 pixels wide. Both are `null` when nothing touched has a box (layer ops) or drawing fails.
+- Images are kept in memory, newest 100; URLs are signed for one hour.
 - Layer, block and style names compare case-insensitively, as in AutoCAD; so do handles.
 
 ### Threading
@@ -70,6 +72,7 @@ Invoke-RestMethod -Method Post "$u/query"  -Headers $h -ContentType application/
 Invoke-RestMethod -Method Post "$u/aggregate" -Headers $h -ContentType application/json -Body '{"groupBy": "layer"}' | ConvertTo-Json -Depth 5
 $s = Invoke-RestMethod -Method Post "$u/snapshot" -Headers $h -ContentType application/json -Body '{}'
 [IO.File]::WriteAllBytes("$env:TEMP\gaudi.png", [Convert]::FromBase64String($s.result.data)); start "$env:TEMP\gaudi.png"
+start $s.result.image.url   # the same PNG from GET /v1/images/<id>, no header needed
 ```
 
 For `show`, take a handle from the `query` output: `-Body '{"handles": ["2F3"]}'` must zoom to and highlight that entity.
@@ -80,7 +83,7 @@ From WSL, set `networkingMode=mirrored` in `%USERPROFILE%\.wslconfig` so `127.0.
 
 ## Verified and unverified
 
-Verified on Linux, without AutoCAD: everything in `Gaudi.Core`, by `dotnet test` (HTTP, token, routing, errors, JSON shapes, the busy timeout, events, discovery file); and that `Gaudi.AutoCad` compiles against the AutoCAD 2025 reference assemblies and produces the bundle.
+Verified on Linux, without AutoCAD: everything in `Gaudi.Core`, by `dotnet test` (HTTP, token, routing, errors, JSON shapes, the busy timeout, events, discovery file, signed image URLs); and that `Gaudi.AutoCad` compiles against the AutoCAD 2025 reference assemblies and produces the bundle.
 
 Unverified, because it needs a real AutoCAD:
 
@@ -91,7 +94,7 @@ Unverified, because it needs a real AutoCAD:
 - `info`: the tables as read, entity types (dynamic blocks count under their own name), extents from entity bounds.
 - `query` and `aggregate`: each entity type's fields as read from AutoCAD (angles, polyline bulges and areas, attributes, dimension points, `associative` through the `AcDbDimAssoc` reactor, hatch areas); `selection: true` through `Editor.SelectImplied` outside a command; speed on large drawings (every query reads the whole current space).
 - `selection` events from `ImpliedSelectionChanged`, and on switching drawings.
-- `edit`: every op against real geometry; that `ExecuteInCommandContextAsync` lets `Editor.Command("_.UNDO", ...)` run, that the batch is one Ctrl+Z, and that a failed batch leaves no change and no undo mark; deep-clone copies inside the transaction; offset side choice; stretch points; hatch association; attributes on new inserts.
+- `edit`: every op against real geometry; that `ExecuteInCommandContextAsync` lets `Editor.Command("_.UNDO", ...)` run, that the batch is one Ctrl+Z, and that a failed batch leaves no change and no undo mark; deep-clone copies inside the transaction; that the dry run leaves the drawing and the undo stack as they were, and how long it adds to a batch; offset side choice; stretch points; hatch association; attributes on new inserts.
 - `show`: highlight and unhighlight from outside a command, the zoom maths for twisted or non-plan views.
-- `snapshot`: the whole off-screen path (`KernelDescriptor`, `CreateAutoCADOffScreenDevice`, `View.GetSnapshot`): that it renders at all, line weights, colours, and that paper space renders.
+- `snapshot`: the whole off-screen path (`KernelDescriptor`, `CreateAutoCADOffScreenDevice`, `View.GetSnapshot`): that it renders at all, line weights, colours, and that paper space renders; drawing inside command context, for the `edit` images.
 - `Terminate` running at AutoCAD exit, so that `addin.json` is deleted.

@@ -78,22 +78,32 @@ sealed class FakeCad : IAutoCad
     }
 
     public readonly List<IReadOnlyList<EditOp>> Edits = [];
+    public int DryRuns;
     public ApiError? EditFails;
 
-    /// <summary>Deletes for <c>delete</c>; reports every other op as a change to its first handle.</summary>
-    public IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops)
+    /// <summary>Reports each op as a change to its first handle: <c>delete</c> deletes, <c>move</c> moves the box, others keep it.</summary>
+    public IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops, bool commit)
     {
         Document();
         if (EditFails != null) throw EditFails;
-        Edits.Add(ops);
-        return ops.Select(o => new Change(o.Op == "delete" ? "deleted" : "modified", o.Handles?[0] ?? "0", "line", "0", new Entity { Type = "line" }, o.Op == "delete" ? null : new Entity { Type = "line" })).ToList();
+        if (commit) Edits.Add(ops);
+        else DryRuns++;
+        return ops.Select(o =>
+        {
+            var before = Drawing.FirstOrDefault(e => e.Handle == o.Handles?[0]) ?? new Entity { Handle = "0", Type = "line" };
+            var d = o.Delta ?? [0, 0];
+            var after = before.Bbox is { } b ? before with { Bbox = [b[0] + d[0], b[1] + d[1], b[2] + d[0], b[3] + d[1]] } : before;
+            return new Change(o.Op == "delete" ? "deleted" : "modified", before.Handle!, before.Type, before.Layer, before, o.Op == "delete" ? null : after);
+        }).ToList();
     }
 
+    public bool SnapshotFails;
     public (double[] Window, int Width, int Height)? Snapped;
 
     public byte[] Snapshot(double[] window, int width, int height)
     {
         Document();
+        if (SnapshotFails) throw new InvalidOperationException("no graphics");
         Snapped = (window, width, height);
         return [0x89, 0x50, 0x4E, 0x47];
     }

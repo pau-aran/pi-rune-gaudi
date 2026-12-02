@@ -29,7 +29,8 @@ public interface IAutoCad
 
     /// <summary>
     /// Applies checked ops as one undo group, in command context. All or nothing: on failure nothing changes and
-    /// the error names the op, as in <c>ops[2].handles[0]</c>.
+    /// the error names the op, as in <c>ops[2].handles[0]</c>. Without <paramref name="commit"/>, a dry run: the same
+    /// changes are reported, then rolled back, and the undo stack is left alone.
     /// </summary>
-    IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops);
+    IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops, bool commit);
 }
