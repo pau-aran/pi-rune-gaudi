@@ -8,7 +8,7 @@ Status: planning. See [`docs/plan.md`](docs/plan.md) and [`docs/research.md`](do
 
 | Folder | What |
 |---|---|
-| `plugin/` | Rune Luau plugin: the drawing pane, file viewer, layers, export |
+| `plugin/` | Rune Luau plugin: the Gaudi panel beside the session ([`plugin/README.md`](plugin/README.md)) |
 | `extension/` | Pi package (TypeScript): the agent's drawing tools and skill |
 | `engine/` | `gaudi-engine` (Rust): open drawings, edits, undo, rendering, export |
 

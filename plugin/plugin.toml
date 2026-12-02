@@ -1,0 +1,5 @@
+id = "gaudi"
+name = "Gaudi"
+version = "0.1.0"
+contract = "1.14"
+description = "The Gaudi panel: the AutoCAD link, the active drawing, the agent's changes of this turn, its snapshots and PDF export"
