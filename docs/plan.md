@@ -1,125 +1,104 @@
-# Gaudi: implementation plan (draft 0, 2026-12-02)
+# Gaudi: implementation plan (draft 1, 2026-12-02)
 
 Status: draft for discussion. Open questions are at the end.
 
+Draft 1 replaces draft 0. AutoCAD is the canvas: Gaudi no longer renders drawings, converts DWG or writes its own PDFs. The work goes into the link between the agent and a running AutoCAD.
+
 ## 1. Goal
 
-An architect opens a drawing in Pi Rune, sees it rendered, and talks to the agent, which changes the drawing live. When done, the drawing is exported to PDF or back to AutoCAD.
+The architect works in AutoCAD as always. Beside it, in Pi Rune, he asks the agent for changes; the agent reads and changes the open drawing live, and he sees each change happen in AutoCAD. AutoCAD saves the DWG and plots the PDF.
 
-First user: one architect in Spain who works in AutoCAD on Windows and exchanges DWG and PDF. Development and testing happen in WSL.
+First user: one architect in Spain, AutoCAD on Windows, DWG and PDF.
 
 ## 2. What the user sees
 
 ```
-┌ Pi Rune ───────────────────────────────────────────────────────────┐
-│ sidebar │  Gaudi pane: plano.dwg                       │ session   │
-│         │  [Model] [A1-Planta] [A2-Alzados]  Layers ▾  │ (chat)    │
-│         │  ┌─────────────────────────────────────────┐ │           │
-│         │  │                                         │ │ "Mueve el │
-│         │  │       rendered drawing, pan/zoom,       │ │ tabique   │
-│         │  │   agent changes highlighted after turn  │ │ 20 cm"    │
-│         │  │                                         │ │           │
-│         │  └─────────────────────────────────────────┘ │           │
-│         │  v12 · 3 changes this turn · Undo turn · Export ▾        │
-└────────────────────────────────────────────────────────────────────┘
+┌ AutoCAD ─────────────────────────────┐ ┌ Pi Rune ──────────────────────────┐
+│ ribbon                               │ │ session (chat)      │ Gaudi panel │
+│                                      │ │                     │ ● conectado │
+│   his drawing; the agent's changes   │ │ "Mueve el tabique   │ plano.dwg   │
+│   appear here, highlighted           │ │  20 cm..."          │ Cambios (3) │
+│                                      │ │ ▸ gaudi_edit        │ Mostrar ▸   │
+│ Command: _GAUDI ...                  │ │ ¿Aplicar? [Sí][No]  │ Deshacer    │
+└──────────────────────────────────────┘ └─────────────────────┴─────────────┘
 ```
 
-- Open a `.dwg` or `.dxf` from the file tree (file viewer) or with a command.
-- Pan, zoom, model space and layouts, layer on/off.
-- Ask the agent in the session; it reads and edits the drawing with tools, and the pane updates after each edit.
-- Changes of the last turn are highlighted; "Undo turn" reverts them.
-- Export: PDF (a layout or model window, paper size, plot style) and DXF/DWG.
+Mock: `mock/index.html` (scenes: connect, ask, edit live, review, export).
 
 ## 3. Architecture
 
-One repository, three parts:
-
 ```
 pi-rune-gaudi/
-  plugin/      Rune Luau plugin "gaudi": pane, file viewer, layers, export dialog
-  extension/   Pi package (TypeScript): agent tools + skill, talks to the engine
-  engine/      Rust binary "gaudi-engine": documents, edits, rendering, export
-  docs/
+  addin/       AutoCAD .NET add-in (C#): runs inside AutoCAD, loopback server, executes operations
+  extension/   Pi package (TypeScript): agent tools + skill, client of the add-in
+  plugin/      Rune Luau plugin: Gaudi panel (connection, changes, findings, export)
+  docs/  mock/
 ```
 
 ```
-Rune plugin (Luau) ──HTTP/WS loopback──▶ gaudi-engine (Rust) ◀──HTTP loopback── Pi extension (TS)
-  view, input, dialogs                    one owner of every open drawing        agent tools
-                                          op log, undo, versions, render, export
+Pi extension (TS) ──HTTP loopback──▶ Gaudi add-in (C#, inside AutoCAD) ──▶ AutoCAD .NET API
+Rune plugin (Luau) ──HTTP + WS ────▶   (events: document, selection, changes)
 ```
 
-- **The engine owns the drawing.** Tools and the pane both send operations to it; nobody writes the file directly. Each operation bumps the document version and the engine pushes `changed { doc, version, bounds }` over WebSocket. This is what makes "live" work, also when the agent and the user act at once.
-- **Why not Python:** see section 6. The engine is Rust; the extension is TypeScript; the plugin is Luau.
-- **Engine lifecycle:** the plugin's app half starts the engine (`Process:Spawn`, port from `System:FreePort`) and writes `engine.json` (port, token) to Gaudi's state folder. The Pi extension reads that file; when Pi runs without Rune (terminal), the extension starts the engine itself. Explicit state machine on both sides: `stopped → starting → ready → failed`.
-- **Rendering:** the engine renders the current viewport to RGBA; the plugin shows it in `ui.surface` (`Images:CreateSurface` / `Images:UpdateRgba`, contract 1.14) and sends pointer and scroll input back. Fallback: PNG through `Images:Load("http://127.0.0.1:<port>/…")`. Spike S2 picks one.
-- **Installation:** the plugin goes into `<data>/plugins/gaudi/`, the extension through `pi install git:github.com/pau-aran/pi-rune-gaudi`, the engine binary from GitHub Releases (Windows x64, Linux x64). One script per platform does all three (`install.ps1`, `install.sh`).
+- **Add-in, not COM from outside.** Out-of-process COM (what most community AutoCAD MCPs use) is slow per call and stalls while AutoCAD is busy. An in-process .NET add-in has the full API, transactions and undo groups, and can push events. AutoCAD's API is not thread-safe: the server thread hands each request to AutoCAD with `DocumentCollection.ExecuteInCommandContextAsync`.
+- **One batch, one undo step.** Each `gaudi_edit` call is one undo group in AutoCAD, so Ctrl+Z in AutoCAD and "Deshacer turno" in the panel agree.
+- **The add-in reports, the panel shows.** The add-in keeps the log of the agent's changes per turn (handles, before/after) and pushes events; the panel draws them. The Pi extension sends `pi.message` events for turn boundaries.
+- **Loading:** an `ApplicationPlugins` bundle in `%APPDATA%\Autodesk\ApplicationPlugins\Gaudi.bundle` (no admin) loads the add-in on AutoCAD start. AutoCAD 2025+ needs .NET 8 (`net8.0-windows`, `RuntimeRequirements` in `PackageContents.xml`); 2024 and older need .NET Framework 4.8.
+- **Discovery:** the add-in writes `%LOCALAPPDATA%\Gaudi\addin.json` (port, token, AutoCAD version, PID). The extension and the plugin read it. Token on every request; loopback only.
+- **No Rust engine.** Nothing left for it to do; the add-in must be C# because that is AutoCAD's API.
 
-## 4. Formats
+## 4. Agent tools (Pi extension)
 
-| Step | How | Notes |
-|---|---|---|
-| Read DXF | `dxf` crate (ixmilia/dxf-rs, MIT, read + write) | Spike S1 checks it on real drawings. |
-| Read DWG | DWG → DXF with ODA File Converter (free, Windows + Linux, the user installs it) or LibreDWG `dwg2dxf` (GPLv3, separate binary) | ODA is the more faithful. Neither can be bundled freely: ODA's licence, LibreDWG's GPL is fine as a separate program. |
-| Save for AutoCAD | DXF (AutoCAD opens it and saves as DWG), or DXF → DWG with ODA | AutoCAD's own DWG is the only lossless format; keep the original and write a new file. |
-| PDF | Engine draws layouts to PDF vectors (`krilla` or `printpdf`), applies the plot style (`.ctb`: colour → lineweight/pen) | Spanish practices plot by colour with CTB; must match AutoCAD's plot. |
-
-## 5. Agent tools (Pi extension)
-
-Shape follows Autodesk's own MCP (discover → query/aggregate → act) and stays small:
+Shape follows Autodesk's own AutoCAD MCP (discover → query/aggregate → act):
 
 | Tool | Does |
 |---|---|
-| `gaudi_open` | Open a DWG/DXF in the engine (and the pane). |
-| `gaudi_info` | Units, extents, layers, blocks, layouts, text styles. |
-| `gaudi_query` | Entities by type, layer, block, bounding box, text match; paged. |
-| `gaudi_aggregate` | Counts, lengths, areas grouped by layer/type/block. |
-| `gaudi_edit` | A batch of operations: add (line, polyline, arc, circle, text, mtext, insert block, dimension, hatch), move, copy, rotate, scale, mirror, offset, delete, set properties, layer ops. One batch = one undo step. |
-| `gaudi_view` | Zoom to and highlight entities in the pane ("show me"). |
-| `gaudi_snapshot` | Render a region to an image the model sees, to check its own work. |
-| `gaudi_undo` / `gaudi_redo` | Per batch; the pane's "Undo turn" groups a turn's batches. |
-| `gaudi_export` | PDF, DXF, DWG. |
+| `gaudi_status` | Connected AutoCAD, open documents, active one, units, current layout. |
+| `gaudi_info` | Layers, blocks, layouts, text and dimension styles, extents. |
+| `gaudi_query` | Entities by type, layer, block, area, text match, or the user's current selection; paged. |
+| `gaudi_aggregate` | Counts, lengths, areas grouped by layer, type or block. |
+| `gaudi_edit` | A batch of operations: add (line, polyline, arc, circle, text, mtext, block insert, dimension, hatch), move, copy, rotate, scale, mirror, offset, stretch, delete, set properties, layer operations. One undo group. Asks the user first (Pi form) unless the session allows it. |
+| `gaudi_show` | Zoom to and highlight entities in AutoCAD. |
+| `gaudi_snapshot` | An image of a window of the drawing, so the model can check its own work. |
+| `gaudi_undo` | Undo the agent's last batch or its whole turn. |
+| `gaudi_plot` | Plot a layout to PDF with AutoCAD's own plotter (CTB, paper size, `DWG To PDF.pc3`). |
+| `gaudi_save` | Save, or save a copy as DWG/DXF. |
+| `gaudi_command` | Run an AutoCAD command or AutoLISP expression. Escape hatch; always asks. |
 
-A skill (`skills/gaudi/SKILL.md`) teaches the agent drawing conventions: units (mm vs m), layer names, wall thicknesses, Spanish terms (tabique, forjado, cota, cajetín), and to snapshot after edits.
+The skill (`skills/gaudi/SKILL.md`) teaches drawing conventions: units, the office's layer names, wall thicknesses, Spanish terms (tabique, forjado, cota, cajetín), and to look before and after an edit.
 
-## 6. Why Rust and not Python
+## 5. Rune panel (Luau plugin)
 
-Python would only be for `ezdxf`, the best DXF library, which also exports DXF to SVG/PDF. Everything Gaudi needs has a Rust or TypeScript answer:
+- Connection state machine: `desconectado → conectando → conectado → (AutoCAD ocupado) → error`.
+- Active drawing, units, layout.
+- Changes this turn: entity, layer, handle; "Mostrar en AutoCAD"; "Deshacer turno".
+- Review findings (phase 4) with severity and "Mostrar en AutoCAD".
+- Export: layout, CTB, paper size, "Exportar PDF", "Guardar copia".
 
-| Need | Python | Our choice |
-|---|---|---|
-| Read/write DXF | ezdxf | `dxf` crate (Rust) |
-| Render | ezdxf drawing add-on (matplotlib/PyMuPDF backends; slow for live views) | Own renderer in the engine (`vello_cpu` or `tiny-skia`), which is needed anyway for a live pane |
-| PDF | ezdxf add-on | `krilla`/`printpdf` |
-| DWG | none native (also via ODA/LibreDWG) | same external converters |
-
-Shipping Python on the architect's Windows machine adds an interpreter, a venv and a second failure point. Revisit only if S1 shows the `dxf` crate loses too much; then ezdxf behind the same engine API is the fallback.
-
-## 7. Phases
+## 6. Phases
 
 Each phase ends with something to show the architect.
 
-0. **Repo and spikes** (go/no-go)
-   - S1: 3–5 real drawings from the architect. DWG → DXF (ODA and LibreDWG) → `dxf` crate load → save → open in AutoCAD. List what is lost (hatches, dimensions, MTEXT, xrefs, proxies, SHX fonts).
-   - S2: Rune plugin shows a 60 fps pan of an engine-rendered RGBA frame in `ui.surface` inside a pane; measure latency.
-   - S3: ODA File Converter runs headless in WSL and on Windows.
-1. **Viewer**: open DWG/DXF from the file tree; pan, zoom, layouts, layers. No agent.
-2. **Read tools**: `info`, `query`, `aggregate`, `view`, `snapshot`. Ask questions about the drawing in Spanish.
-3. **Live edits**: `edit`, undo/redo, versioned push, change highlight, "Undo turn".
-4. **Export**: PDF with CTB plot styles and paper sizes; DXF; DWG through ODA.
-5. **Install**: release binaries, `install.ps1` / `install.sh`, the architect's Windows machine.
-6. **Later**: live link to a running AutoCAD over COM (Windows), PDF set checks, CTE checks (DB-SI, DB-SUA), surfaces and areas tables.
+0. **Spike**: add-in loads in AutoCAD, starts the loopback server; `gaudi_status` and `gaudi_info` work from Pi on the same Windows machine, and from WSL. Confirms threading, the .NET target and networking.
+1. **Read and show**: `query`, `aggregate`, `show`, `snapshot`. Ask about the drawing in Spanish; AutoCAD zooms to what the agent means.
+2. **Live edits**: `edit` with undo groups, confirmation, change log, panel with "Deshacer turno".
+3. **Plot and save**: `plot` (PDF with his CTB), `save`.
+4. **Review**: checks for layers, text off layer, unassociated dimensions, title block fields; findings in the panel.
+5. **Install**: one `install.ps1` for the bundle, `pi install` and the Rune plugin; release builds of the add-in.
+6. **Later**: PDF set checks, CTE checks (DB-SI, DB-SUA), area tables to Excel.
 
-## 8. Risks
+## 7. Risks
 
-- Rendering fidelity (SHX fonts, hatch patterns, dimensions, MTEXT formatting, linetypes) is the largest piece of work. Mitigation: the snapshot and the export use the same renderer, so one fix serves both; start with what the architect's real drawings contain.
-- DXF round trip may drop objects the crate does not model. Mitigation: S1; never overwrite the original DWG.
-- DWG output depends on ODA (user-installed freeware).
-- Rune contract: `ui.surface` is recent (1.14); a gap there means a Rust change in Pi Rune, which costs merges with upstream.
+- **AutoCAD LT has no .NET API** (AutoLISP only, since LT 2024). If he uses LT, the add-in has to be AutoLISP over a file or command channel: much weaker. Question 1.
+- **Development machine:** the main dev machine is Linux without AutoCAD. Testing needs a Windows machine with AutoCAD (licence). Option: a small fake add-in server on Linux, backed by a DXF file, to work on the extension and panel without Windows.
+- **WSL to Windows networking:** WSL2's default NAT mode does not reach Windows `localhost`. Use mirrored networking (`networkingMode=mirrored` in `.wslconfig`), or run Pi Rune on Windows, which is the target anyway.
+- **Busy AutoCAD:** a command in progress or a modal dialog blocks the add-in; requests must time out and the panel shows "AutoCAD ocupado".
+- **Destructive edits:** the confirmation, undo groups and never saving over the file without asking.
 
-## 9. Open questions
+## 8. Open questions
 
-1. Can we get 3–5 real drawings, the plot style (`.ctb`) and the title block the architect uses?
-2. AutoCAD version (DWG version) on the architect's machine.
-3. Five examples of changes he would ask for live.
-4. Does he plot PDFs from layouts (paper space) with a CTB?
-5. Spanish UI for the pane, or English?
+1. AutoCAD or AutoCAD LT, and which version?
+2. Can we use a Windows machine with AutoCAD for development (his, or a licence of ours)?
+3. Five changes he would ask for live.
+4. Does he plot from layouts with a CTB? Which one?
+5. A few real drawings and his title block, for the review checks and the skill.
