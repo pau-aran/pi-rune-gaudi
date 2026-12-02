@@ -273,12 +273,35 @@ describe("Phase 2: edit, undo, command, confirmations, turn messages, and WS eve
 
     await h.emit("agent_start");
     const changesPromise = waitForEvent("changes");
-    await h.callTool("gaudi_edit", {
+    const editRes = await h.callTool("gaudi_edit", {
       label: "Mover tabique",
       ops: [{ op: "move", handles: ["102"], delta: [200, 0] }],
     });
     const changesEv = await changesPromise;
     expect(changesEv).toMatchObject({ type: "changes", batch: 1, label: "Mover tabique" });
+
+    // Edit result and WS changes event both include before/after images sharing the same 10%-padded window
+    const editDetails = editRes.details as {
+      before: { id: string; url: string; window: number[]; width: number; height: number };
+      after: { id: string; url: string; window: number[]; width: number; height: number };
+    };
+    expect(editDetails.before).toBeTruthy();
+    expect(editDetails.after).toBeTruthy();
+    expect(editDetails.before.window).toEqual(editDetails.after.window);
+    // Handle 102 moved from x=4500 to x=4700, y=300..2500 -> dx=200 (10%=20), dy=2200 (10%=220)
+    expect(editDetails.before.window).toEqual([4480, 80, 4720, 2720]);
+    expect((changesEv as { before: unknown }).before).toEqual(editDetails.before);
+    expect((changesEv as { after: unknown }).after).toEqual(editDetails.after);
+
+    const beforeResp = await fetch(editDetails.before.url);
+    const afterResp = await fetch(editDetails.after.url);
+    expect(beforeResp.status).toBe(200);
+    expect(afterResp.status).toBe(200);
+    expect(beforeResp.headers.get("content-type")).toBe("image/png");
+    const beforeBuf = Buffer.from(await beforeResp.arrayBuffer());
+    const afterBuf = Buffer.from(await afterResp.arrayBuffer());
+    expect([...beforeBuf.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    expect(Buffer.compare(beforeBuf, afterBuf)).not.toBe(0);
 
     const undonePromise = waitForEvent("undone");
     await h.callTool("gaudi_undo", { scope: "batch" });

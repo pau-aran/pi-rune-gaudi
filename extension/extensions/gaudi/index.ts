@@ -43,7 +43,7 @@ export default function gaudiExtension(pi: ExtensionAPI): void {
   });
 
   registerPhase0Tools(pi);
-  registerPhase1Tools(pi);
+  registerPhase1Tools(pi, state);
   registerPhase2Tools(pi, state);
   registerPhase3Tools(pi);
 }

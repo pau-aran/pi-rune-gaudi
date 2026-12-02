@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import { callAddin } from "../extensions/gaudi/client.ts";
-import type { AggregateResult, QueryResult } from "../extensions/gaudi/protocol.ts";
+import type { AggregateResult, ProtocolImage, QueryResult } from "../extensions/gaudi/protocol.ts";
 import { createFakeAddinServer, type FakeAddinServer } from "../fake-addin/server.ts";
 import { createExtensionHarness } from "./harness.ts";
 
@@ -121,25 +122,104 @@ describe("Phase 1: query, aggregate, show, snapshot, and selection events", () =
     expect((missing.details as { error: { code: string } }).error.code).toBe("not_found");
   });
 
-  test("gaudi_snapshot returns a valid PNG image block for extents and custom window", async () => {
+  test("gaudi_snapshot returns ProtocolImage + PNG block, serves signed GET /v1/images, and emits WS snapshot event", async () => {
     const h = createExtensionHarness();
+    const wsUrl = `${server.url.replace("http://", "ws://")}/v1/events?token=${server.token}`;
+    const ws = new WebSocket(wsUrl);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("WS open timeout")), 3000);
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(String(ev.data)) as { type: string };
+        if (msg.type === "status") {
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      ws.onerror = reject;
+    });
+
+    const snapEventPromise = new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Timed out waiting for snapshot event")), 3000);
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+        if (msg.type === "snapshot") {
+          clearTimeout(timer);
+          resolve(msg);
+        }
+      };
+    });
+
+    await h.emit("agent_start");
+    const activeTurn = (h.sentMessages[0]!.details as { turn: string }).turn;
 
     const full = await h.callTool("gaudi_snapshot", { width: 320 });
     expect(full.isError).toBeUndefined();
-    const img = full.content.find((c) => c.type === "image");
-    expect(img).toBeDefined();
-    if (img && img.type === "image") {
-      expect(img.mimeType).toBe("image/png");
-      const bytes = Buffer.from(img.data, "base64");
-      // PNG magic bytes: 89 50 4E 47 0D 0A 1A 0A
-      expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
-      // IHDR width at bytes 16..20
-      expect(bytes.readUInt32BE(16)).toBe(320);
+    const image = (full.details as { image: ProtocolImage }).image;
+    expect(image.id).toMatch(/^img-\d+$/);
+    expect(image.width).toBe(320);
+    expect(image.height).toBeGreaterThan(0);
+    expect(image.url.startsWith(`${server.url}/v1/images/${image.id}?exp=`)).toBe(true);
+
+    const imgBlock = full.content.find((c) => c.type === "image");
+    expect(imgBlock).toBeDefined();
+    let base64Bytes = Buffer.alloc(0);
+    if (imgBlock && imgBlock.type === "image") {
+      expect(imgBlock.mimeType).toBe("image/png");
+      base64Bytes = Buffer.from(imgBlock.data, "base64");
+      expect([...base64Bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+      expect(base64Bytes.readUInt32BE(16)).toBe(320);
+      expect(base64Bytes.readUInt32BE(20)).toBe(image.height);
     }
 
+    // Signed URL fetches PNG with NO Authorization header
+    const httpRes = await fetch(image.url);
+    expect(httpRes.status).toBe(200);
+    expect(httpRes.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.compare(Buffer.from(await httpRes.arrayBuffer()), base64Bytes)).toBe(0);
+
+    // WS snapshot event carries active turn and identical ProtocolImage
+    const snapEv = await snapEventPromise;
+    expect(snapEv).toEqual({ type: "snapshot", turn: activeTurn, image });
+    ws.close();
+
+    // Custom window
     const cropped = await h.callTool("gaudi_snapshot", { window: [4500, 300, 8700, 2500], width: 256 });
     expect(cropped.isError).toBeUndefined();
-    expect((cropped.details as { window: number[] }).window).toEqual([4500, 300, 8700, 2500]);
+    expect((cropped.details as { image: ProtocolImage }).image.window).toEqual([4500, 300, 8700, 2500]);
+  });
+
+  test("GET /v1/images rejects bad or expired signatures with 401 and evicts beyond 100 images with 404", async () => {
+    const h = createExtensionHarness();
+    const first = await h.callTool("gaudi_snapshot", { width: 32 });
+    const firstImg = (first.details as { image: ProtocolImage }).image;
+
+    // Tampered signature -> 401 unauthorized
+    const badSigUrl = new URL(firstImg.url);
+    badSigUrl.searchParams.set("sig", "0".repeat(64));
+    const badSigRes = await fetch(badSigUrl);
+    expect(badSigRes.status).toBe(401);
+    expect(await badSigRes.json()).toMatchObject({ ok: false, error: { code: "unauthorized" } });
+
+    // Expired signature (valid HMAC but exp in the past) -> 401 unauthorized
+    const expiredExp = Math.floor(Date.now() / 1000) - 10;
+    const expiredSig = createHmac("sha256", server.token).update(`${firstImg.id}:${expiredExp}`).digest("hex");
+    const expiredRes = await fetch(`${server.url}/v1/images/${firstImg.id}?exp=${expiredExp}&sig=${expiredSig}`);
+    expect(expiredRes.status).toBe(401);
+    expect(await expiredRes.json()).toMatchObject({ ok: false, error: { code: "unauthorized" } });
+
+    // Generate 100 more images to evict the first image
+    let latestImg = firstImg;
+    for (let i = 0; i < 100; i++) {
+      const snap = await h.callTool("gaudi_snapshot", { width: 32 });
+      latestImg = (snap.details as { image: ProtocolImage }).image;
+    }
+
+    const evictedRes = await fetch(firstImg.url);
+    expect(evictedRes.status).toBe(404);
+    expect(await evictedRes.json()).toMatchObject({ ok: false, error: { code: "not_found" } });
+
+    const latestRes = await fetch(latestImg.url);
+    expect(latestRes.status).toBe(200);
   });
 
   test("WebSocket emits selection events capped at 100 handles with full count", async () => {

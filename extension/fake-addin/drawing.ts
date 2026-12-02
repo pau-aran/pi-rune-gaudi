@@ -19,6 +19,7 @@ import type {
   PlotResult,
   Point,
   ProtocolErrorCode,
+  ProtocolImage,
   QueryFilter,
   QueryRequest,
   QueryResult,
@@ -41,6 +42,8 @@ export class FakeOpError extends Error {
     super(message);
   }
 }
+
+export type StoreImageFn = (png: Uint8Array, window: Box, width: number, height: number) => ProtocolImage;
 
 export interface LayerSeed {
   name: string;
@@ -564,7 +567,44 @@ export class FakeDrawing {
     return {};
   }
 
-  snapshot(req: SnapshotRequest): SnapshotResult {
+  private renderRegion(
+    entities: Map<string, Entity>,
+    layers: Map<string, LayerSeed>,
+    windowBox: Box,
+    width: number,
+  ) {
+    const layerColors = new Map<string, number>();
+    for (const l of layers.values()) {
+      layerColors.set(l.name, l.color);
+    }
+    const visible = [...entities.values()].filter((e) => {
+      const layer = layers.get(e.layer);
+      if (layer && (!layer.on || layer.frozen)) return false;
+      return boxesIntersect(e.bbox, windowBox);
+    });
+    return renderDrawingPng(visible, layerColors, this.highlighted, windowBox, width);
+  }
+
+  private editWindow(changes: Change[]): Box {
+    const pts: Point[] = [];
+    for (const c of changes) {
+      if (c.before) {
+        pts.push([c.before.bbox[0], c.before.bbox[1]], [c.before.bbox[2], c.before.bbox[3]]);
+      }
+      if (c.after) {
+        pts.push([c.after.bbox[0], c.after.bbox[1]], [c.after.bbox[2], c.after.bbox[3]]);
+      }
+    }
+    if (pts.length === 0) return this.extents();
+    const [minX, minY, maxX, maxY] = bboxFromPoints(pts);
+    const dx = maxX - minX;
+    const dy = maxY - minY;
+    const mx = dx > 0 ? dx * 0.1 : Math.max(dy * 0.1, 50);
+    const my = dy > 0 ? dy * 0.1 : Math.max(dx * 0.1, 50);
+    return [minX - mx, minY - my, maxX + mx, maxY + my];
+  }
+
+  snapshot(req: SnapshotRequest, storeImage: StoreImageFn): SnapshotResult {
     const width = req.width ?? 1024;
     if (!Number.isInteger(width) || width < 16 || width > 4096) {
       throw new FakeOpError("invalid", "width must be an integer between 16 and 4096.");
@@ -573,24 +613,15 @@ export class FakeDrawing {
       throw new FakeOpError("invalid", "window must be [minX, minY, maxX, maxY].");
     }
     const windowBox: Box = req.window ? [...req.window] : this.extents();
-    const layerColors = new Map<string, number>();
-    for (const l of this.layers.values()) {
-      layerColors.set(l.name, l.color);
-    }
-    const visible = [...this.entities.values()].filter((e) => {
-      const layer = this.layers.get(e.layer);
-      if (layer && (!layer.on || layer.frozen)) return false;
-      return boxesIntersect(e.bbox, windowBox);
-    });
-    const png = renderDrawingPng(visible, layerColors, this.highlighted, windowBox, width);
+    const rendered = this.renderRegion(this.entities, this.layers, windowBox, width);
+    const image = storeImage(rendered.png, windowBox, rendered.width, rendered.height);
     return {
-      mime: "image/png",
-      data: Buffer.from(png).toString("base64"),
-      window: windowBox,
+      image,
+      data: Buffer.from(rendered.png).toString("base64"),
     };
   }
 
-  edit(req: EditRequest): EditResult {
+  edit(req: EditRequest, storeImage: StoreImageFn): EditResult {
     if (typeof req.turn !== "string" || req.turn.length === 0) {
       throw new FakeOpError("invalid", "turn must be a non-empty string.");
     }
@@ -659,7 +690,13 @@ export class FakeDrawing {
     this.externalDirty = false;
     if (this.document) this.document.modified = true;
 
-    return { batch, changes };
+    const windowBox = this.editWindow(changes);
+    const beforeRendered = this.renderRegion(before.entities, before.layers, windowBox, 1024);
+    const afterRendered = this.renderRegion(this.entities, this.layers, windowBox, 1024);
+    const beforeImage = storeImage(beforeRendered.png, windowBox, beforeRendered.width, beforeRendered.height);
+    const afterImage = storeImage(afterRendered.png, windowBox, afterRendered.width, afterRendered.height);
+
+    return { batch, changes, before: beforeImage, after: afterImage };
   }
 
   undo(req: UndoRequest): { result: UndoResult; turn: string } {
