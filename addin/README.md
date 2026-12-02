@@ -27,6 +27,7 @@ These are this add-in's readings of `docs/protocol.md`; they do not change it.
 - `snapshot` renders the current space in plan on a black background. Without `window` it shows the extents plus 5 %. The image is `width` pixels wide and at most 4096 high; the image's `window` is the requested one grown about its centre to the image's shape. The `snapshot` event carries `turn: null` when the body has no `turn`.
 - `edit` images: to draw "before" over the same window as "after", the batch first runs dry (applied in a transaction, then aborted) to learn what it touches; then AutoCAD draws before, applies the batch and draws after, 1024 pixels wide. Both are `null` when nothing touched has a box (layer ops) or drawing fails.
 - Images are kept in memory, newest 100; URLs are signed for one hour.
+- `undo` steps back with `UNDO Back` to the mark each batch set, once per batch. It fails with `invalid` once anything else changed an entity or a layer of the active drawing (the user, including his Ctrl+Z), or after he switched drawings: the agent's batches are then no longer the end of the undo stack. `scope: turn` needs that turn's batches to be the last ones. With `scope: batch`, a `turn` makes sure the last batch is of that turn.
 - Layer, block and style names compare case-insensitively, as in AutoCAD; so do handles.
 
 ### Threading
@@ -95,6 +96,7 @@ Unverified, because it needs a real AutoCAD:
 - `query` and `aggregate`: each entity type's fields as read from AutoCAD (angles, polyline bulges and areas, attributes, dimension points, `associative` through the `AcDbDimAssoc` reactor, hatch areas); `selection: true` through `Editor.SelectImplied` outside a command; speed on large drawings (every query reads the whole current space).
 - `selection` events from `ImpliedSelectionChanged`, and on switching drawings.
 - `edit`: every op against real geometry; that `ExecuteInCommandContextAsync` lets `Editor.Command("_.UNDO", ...)` run, that the batch is one Ctrl+Z, and that a failed batch leaves no change and no undo mark; deep-clone copies inside the transaction; that the dry run leaves the drawing and the undo stack as they were, and how long it adds to a batch; offset side choice; stretch points; hatch association; attributes on new inserts.
+- `undo`: `UNDO Back` from inside `ExecuteInCommandContextAsync`; that it never asks "undo everything?"; that database events catch every user change (and nothing of the user's that leaves the stack intact counts falsely: if zooming or regens fire them, undo fails safe but needlessly).
 - `show`: highlight and unhighlight from outside a command, the zoom maths for twisted or non-plan views.
 - `snapshot`: the whole off-screen path (`KernelDescriptor`, `CreateAutoCADOffScreenDevice`, `View.GetSnapshot`): that it renders at all, line weights, colours, and that paper space renders; drawing inside command context, for the `edit` images.
 - `Terminate` running at AutoCAD exit, so that `addin.json` is deleted.

@@ -10,7 +10,7 @@ namespace Gaudi;
 
 /// <summary>
 /// The loopback HTTP and WebSocket server of docs/protocol.md. Starts listening on a free port when constructed.
-/// The add-in reports AutoCAD events through <see cref="StatusChanged"/>, <see cref="Busy"/> and <see cref="Selection"/>.
+/// The add-in reports AutoCAD events through <see cref="StatusChanged"/>, <see cref="Busy"/>, <see cref="Selection"/> and <see cref="UserChanged"/>.
 /// </summary>
 public sealed partial class Server : IDisposable
 {

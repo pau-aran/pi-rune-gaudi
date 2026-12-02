@@ -52,6 +52,13 @@ sealed partial class AutoCad
         return changes;
     }
 
+    /// <summary>Each batch began with an UNDO mark: stepping back to it once per batch undoes exactly the batches.</summary>
+    public void Undo(int batches)
+    {
+        var ed = Doc().Editor;
+        for (var i = 0; i < batches; i++) ed.Command("_.UNDO", "_Back");
+    }
+
     static void Apply(Batch b, EditOp o, string f)
     {
         try

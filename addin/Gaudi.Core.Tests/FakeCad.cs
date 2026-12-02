@@ -97,6 +97,14 @@ sealed class FakeCad : IAutoCad
         }).ToList();
     }
 
+    public readonly List<int> Undone = [];
+
+    public void Undo(int batches)
+    {
+        Document();
+        Undone.Add(batches);
+    }
+
     public bool SnapshotFails;
     public (double[] Window, int Width, int Height)? Snapped;
 

@@ -182,6 +182,13 @@ public sealed record Props
     public bool? Locked { get; init; }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UndoBody
+{
+    public string? Scope { get; init; }
+    public string? Turn { get; init; }
+}
+
 public sealed record Change(string Kind, string Handle, string Type, string? Layer, Entity? Before, Entity? After);
 
 /// <summary>The <c>edit</c> result. The images are <c>null</c>, not left out, when AutoCAD could not draw them.</summary>

@@ -33,4 +33,7 @@ public interface IAutoCad
     /// changes are reported, then rolled back, and the undo stack is left alone.
     /// </summary>
     IReadOnlyList<Change> Edit(IReadOnlyList<EditOp> ops, bool commit);
+
+    /// <summary>Undoes the last <paramref name="batches"/> batches of <see cref="Edit"/>, in command context.</summary>
+    void Undo(int batches);
 }

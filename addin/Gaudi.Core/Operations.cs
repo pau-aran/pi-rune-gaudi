@@ -14,6 +14,7 @@ public sealed partial class Server
         "show" => await Show(Parse<ShowBody>(body)),
         "snapshot" => await Snapshot(Parse<SnapshotBody>(body)),
         "edit" => await Edit(Parse<EditBody>(body)),
+        "undo" => await Undo(Parse<UndoBody>(body)),
         _ => throw new ApiError("not_found", $"unknown operation: {name}"),
     };
 

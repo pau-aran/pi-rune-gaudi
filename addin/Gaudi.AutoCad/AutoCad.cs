@@ -65,6 +65,7 @@ sealed partial class AutoCad : IAutoCad
         };
         docs.DocumentActivated += (_, e) =>
         {
+            server.UserChanged(); // the undo stack of the other drawing does not hold the agent's batches
             server.StatusChanged();
             server.Selection(SelectionOf(e.Document));
         };
@@ -83,6 +84,18 @@ sealed partial class AutoCad : IAutoCad
         {
             if (doc.IsActive) server!.Selection(SelectionOf(doc));
         };
+        doc.Database.ObjectAppended += (_, e) => Changed(e.DBObject);
+        doc.Database.ObjectModified += (_, e) => Changed(e.DBObject);
+        doc.Database.ObjectErased += (_, e) => Changed(e.DBObject);
+    }
+
+    /// <summary>
+    /// A change the server did not make, including the user's own Ctrl+Z, ends the agent's undo. Viewport entities
+    /// change when the user zooms inside a layout viewport, so they do not count.
+    /// </summary>
+    void Changed(DBObject o)
+    {
+        if (!running && o is LayerTableRecord or Db.Entity and not Db.Viewport) server!.UserChanged();
     }
 
     public void Post(Action work, bool command)
